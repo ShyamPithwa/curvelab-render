@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CurveLab — Polynomial approximation</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="top-inner">
+      <div class="brand"><span class="brand-icon"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M4 23C10 23 10 8 16 8s6 15 12 5"/><circle cx="4" cy="23" r="2"/><circle cx="28" cy="13" r="2"/></svg></span>CurveLab</div>
+      <span class="top-label">Numerical methods</span>
+    </div>
+  </header>
+  <main>
+    <section class="intro">
+      <div class="eyebrow"><span></span> EXPERIMENT WORKSPACE</div>
+      <h1>Polynomial approximation</h1>
+      <p>Explore how four methods fit the same data, one step at a time.</p>
+    </section>
+    <section class="setup panel" aria-labelledby="setup-title">
+      <div class="section-title"><span class="section-number">01</span><h2 id="setup-title">Experiment setup</h2></div>
+      <div class="dataset-row">
+        <label class="field dataset-field">Dataset<select id="dataset" aria-label="Dataset"><option>Loading datasets…</option></select></label>
+        <button id="run" disabled><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 3.5 16 10 6 16.5z"/></svg><span>Run experiment</span></button>
+      </div>
+      <div class="config-grid">
+        <label class="field">Epochs<input id="epochs" type="number" min="1" max="20000" value="2000"></label>
+        <label class="field">Depth<input id="depth" type="number" min="1" max="5" value="2"></label>
+        <label class="field">Width<input id="width" type="number" min="1" max="128" value="32"></label>
+        <label class="field">Activation<select id="activation"><option value="tanh">Tanh</option><option value="relu">ReLU</option><option value="sigmoid">Sigmoid</option></select></label>
+        <label class="field">Optimizer<select id="optimizer"><option value="adam">Adam</option><option value="sgd">SGD</option></select></label>
+        <label class="field">Delay (ms)<input id="delay" type="number" min="0" max="60000" step="1" value="800" required></label>
+      </div>
+      <p class="hint">Depth is the number of hidden layers. Width is the neurons per layer. Polynomial methods run degrees 1–20.</p>
+      <p id="error" class="error" role="alert" hidden></p>
+    </section>
+    <section class="graphs" aria-labelledby="graphs-title">
+      <div class="section-heading">
+        <div><div class="section-title"><span class="section-number">02</span><h2 id="graphs-title">Approximation graphs</h2></div><p>Selected data and fitted curves update during the run.</p></div>
+        <div id="status" class="status"><i></i><span>Ready</span></div>
+      </div>
+      <div id="cards" class="cards"></div>
+    </section>
+    <section class="comparison panel" aria-labelledby="comparison-title">
+      <div class="section-title"><span class="section-number">03</span><h2 id="comparison-title">Performance comparison</h2></div>
+      <p class="subtext">Best training RMSE observed for each method. Lower is better.</p>
+      <div class="table-wrap"><table><thead><tr><th>Method</th><th>Best step</th><th>Train RMSE</th><th>Compute time</th></tr></thead><tbody id="results"></tbody></table></div>
+    </section>
+    <footer>CurveLab <span>·</span> Local numerical experiment</footer>
+  </main>
+  <script src="/app.js"></script>
+</body>
+</html>

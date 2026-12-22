@@ -1,0 +1,6 @@
+services:
+  - type: web
+    name: curvelab
+    runtime: docker
+    plan: free
+    healthCheckPath: /health

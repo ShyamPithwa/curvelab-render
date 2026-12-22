@@ -1,0 +1,550 @@
+:root {
+    color-scheme: dark;
+    --bg: #101419;
+    --panel: #191f26;
+    --border: #2b343e;
+    --text: #edf2f5;
+    --muted: #9aa8b5;
+    --accent: #55dfad;
+    --input: #11171e;
+    --grid: #2b3540;
+    font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif
+}
+
+* {
+    box-sizing: border-box
+}
+
+body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-size: 14px
+}
+
+button,
+input,
+select {
+    font: inherit
+}
+
+button,
+select {
+    cursor: pointer
+}
+
+.topbar {
+    border-bottom: 1px solid var(--border);
+    background: #14191f
+}
+
+.top-inner,
+main {
+    width: min(1240px, calc(100% - 72px));
+    margin: auto
+}
+
+.top-inner {
+    height: 65px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between
+}
+
+.brand {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    font-size: 21px;
+    font-weight: 730;
+    letter-spacing: -.8px
+}
+
+.brand-icon {
+    width: 35px;
+    height: 35px;
+    display: grid;
+    place-items: center;
+    background: #173a31;
+    border: 1px solid #28634e;
+    border-radius: 10px
+}
+
+.brand-icon svg {
+    width: 26px;
+    fill: none;
+    stroke: var(--accent);
+    stroke-width: 2.5;
+    stroke-linecap: round
+}
+
+.brand-icon circle {
+    fill: var(--accent);
+    stroke: none
+}
+
+.top-label {
+    color: var(--muted);
+    font-size: 13px
+}
+
+.intro {
+    padding: 37px 0 25px
+}
+
+.eyebrow {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--accent);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 1.55px
+}
+
+.eyebrow span {
+    width: 7px;
+    height: 7px;
+    background: var(--accent);
+    border-radius: 50%
+}
+
+h1 {
+    font-size: clamp(32px, 4vw, 49px);
+    line-height: 1.1;
+    letter-spacing: -2.3px;
+    margin: 11px 0 8px;
+    font-weight: 720
+}
+
+.intro p,
+.section-heading p,
+.subtext {
+    color: var(--muted);
+    margin: 0;
+    font-size: 15px;
+    line-height: 1.5
+}
+
+.panel,
+.chart-card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 14px
+}
+
+.setup,
+.comparison {
+    padding: 22px 24px
+}
+
+.section-title {
+    display: flex;
+    align-items: center;
+    gap: 11px
+}
+
+.section-number {
+    color: var(--accent);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: .6px;
+    border: 1px solid #315346;
+    background: #1b3029;
+    border-radius: 6px;
+    padding: 4px 7px
+}
+
+h2 {
+    font-size: 20px;
+    letter-spacing: -.55px;
+    margin: 0;
+    font-weight: 660
+}
+
+.dataset-row {
+    display: flex;
+    align-items: end;
+    gap: 14px;
+    margin-top: 20px
+}
+
+.field {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    color: #bdc8d1;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: .12px
+}
+
+.dataset-field {
+    flex: 1
+}
+
+.field input,
+.field select {
+    height: 41px;
+    border: 1px solid #35414d;
+    border-radius: 8px;
+    background: var(--input);
+    color: var(--text);
+    padding: 0 12px;
+    min-width: 0;
+    width: 100%;
+    outline: none;
+    font-size: 14px;
+    font-weight: 500
+}
+
+.field input:focus,
+.field select:focus,
+button:focus-visible {
+    border-color: var(--accent);
+    outline: 2px solid #55dfad55;
+    outline-offset: 1px
+}
+
+.config-grid {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 14px;
+    margin-top: 15px
+}
+
+#run {
+    height: 41px;
+    border: 0;
+    border-radius: 8px;
+    background: var(--accent);
+    color: #09271c;
+    font-weight: 730;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 0 20px;
+    white-space: nowrap
+}
+
+#run svg {
+    width: 16px;
+    fill: currentColor
+}
+
+#run:hover {
+    background: #7aebc0
+}
+
+#run:disabled {
+    opacity: .55;
+    cursor: default
+}
+
+#run.running {
+    background: #293b34;
+    color: var(--accent);
+    border: 1px solid #3b6552
+}
+
+.hint {
+    font-size: 12px;
+    color: var(--muted);
+    margin: 13px 0 0;
+    line-height: 1.5
+}
+
+.error {
+    color: #ff9c9c;
+    margin: 12px 0 0
+}
+
+.graphs {
+    margin-top: 30px
+}
+
+.section-heading {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 15px
+}
+
+.section-heading p {
+    font-size: 13px;
+    margin: 7px 0 0
+}
+
+.status {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    padding: 6px 11px;
+    color: var(--muted);
+    font-size: 12px;
+    white-space: nowrap
+}
+
+.status i {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #8695a3
+}
+
+.status.active {
+    color: var(--accent)
+}
+
+.status.active i,
+.status.done i {
+    background: var(--accent)
+}
+
+.cards {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 15px
+}
+
+.chart-card {
+    padding: 17px 17px 12px;
+    overflow: hidden;
+    --line: #55dfad
+}
+
+.chart-head {
+    display: flex;
+    align-items: start;
+    justify-content: space-between;
+    gap: 10px
+}
+
+.method-title {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    font-size: 17px;
+    font-weight: 650;
+    letter-spacing: -.3px
+}
+
+.method-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: var(--line);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--line) 15%, transparent)
+}
+
+.metric {
+    text-align: right;
+    white-space: nowrap
+}
+
+.metric small {
+    display: block;
+    color: var(--muted);
+    font-size: 10px;
+    letter-spacing: .5px;
+    text-transform: uppercase
+}
+
+.metric strong {
+    font-variant-numeric: tabular-nums;
+    color: var(--line);
+    font-size: 15px;
+    font-weight: 650
+}
+
+.chart {
+    width: 100%;
+    display: block;
+    margin-top: 11px;
+    overflow: visible
+}
+
+.chart text {
+    font-family: inherit;
+    fill: #91a0ae;
+    font-size: 11px
+}
+
+.chart .grid {
+    stroke: var(--grid);
+    stroke-width: 1
+}
+
+.chart .axis {
+    stroke: #46525e;
+    stroke-width: 1
+}
+
+.chart .point {
+    fill: #89a9c9;
+    opacity: .72
+}
+
+.chart .curve {
+    fill: none;
+    stroke: var(--line);
+    stroke-width: 2.6;
+    stroke-linecap: round;
+    stroke-linejoin: round
+}
+
+.chart-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border-top: 1px solid var(--border);
+    padding-top: 10px;
+    color: var(--muted);
+    font-size: 11px;
+    gap: 8px
+}
+
+.legend {
+    display: flex;
+    align-items: center;
+    gap: 11px
+}
+
+.legend span {
+    display: flex;
+    align-items: center;
+    gap: 5px
+}
+
+.legend .sample {
+    width: 7px;
+    height: 7px;
+    background: #89a9c9;
+    border-radius: 50%
+}
+
+.legend .line {
+    width: 14px;
+    height: 2px;
+    background: var(--line);
+    border-radius: 2px
+}
+
+.comparison {
+    margin-top: 26px
+}
+
+.subtext {
+    font-size: 13px;
+    margin: 7px 0 14px
+}
+
+.table-wrap {
+    overflow-x: auto
+}
+
+table {
+    width: 100%;
+    border-collapse: collapse;
+    text-align: left;
+    font-variant-numeric: tabular-nums
+}
+
+th {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: .6px;
+    color: var(--muted);
+    font-weight: 650
+}
+
+th,
+td {
+    padding: 12px 10px;
+    border-bottom: 1px solid var(--border)
+}
+
+th:not(:first-child),
+td:not(:first-child) {
+    text-align: right
+}
+
+tbody tr:last-child td {
+    border-bottom: 0
+}
+
+td {
+    font-size: 14px
+}
+
+td:first-child {
+    font-weight: 600
+}
+
+.winner {
+    color: var(--accent)
+}
+
+footer {
+    padding: 24px 0 30px;
+    color: #72818e;
+    font-size: 12px
+}
+
+footer span {
+    padding: 0 4px
+}
+
+@media(max-width:760px) {
+
+    .top-inner,
+    main {
+        width: calc(100% - 32px)
+    }
+
+    .intro {
+        padding: 26px 0 20px
+    }
+
+    h1 {
+        letter-spacing: -1.5px
+    }
+
+    .setup,
+    .comparison {
+        padding: 17px
+    }
+
+    .config-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr))
+    }
+
+    .cards {
+        grid-template-columns: 1fr
+    }
+
+    .dataset-row {
+        align-items: stretch;
+        flex-direction: column
+    }
+
+    .section-heading {
+        align-items: start
+    }
+
+    .top-label {
+        display: none
+    }
+
+    .chart-card {
+        padding: 14px
+    }
+
+    .section-title h2 {
+        font-size: 18px
+    }
+}
