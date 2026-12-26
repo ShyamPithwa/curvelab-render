@@ -96,7 +96,7 @@ function finish(label='Complete') {
     if(b) { draw(m.id,b.curve); $(`step-${m.id}`).textContent=`Best · ${stepLabel(m.id,b.step)}`; }
   }
   setStatus(label,label==='Complete'?'done':'');
-  for(const el of document.querySelectorAll('.setup input, .setup select')) el.disabled=false;
+  for(const el of document.querySelectorAll('.setup input, .setup select, #add-dataset')) el.disabled=false;
 }
 function stop() {
   controller?.abort(); queue=[]; finish('Stopped');
@@ -123,7 +123,7 @@ async function run() {
   error(); reset(); running=true; receivedDone=false; queue=[]; controller=new AbortController();
   const activeController=controller;
   $('run').classList.add('running'); $('run').querySelector('span').textContent='Stop experiment';
-  for(const el of document.querySelectorAll('.setup input, .setup select'))el.disabled=true;
+  for(const el of document.querySelectorAll('.setup input, .setup select, #add-dataset'))el.disabled=true;
   setStatus('Running','active');
   let lastFrameAt=0;
   timer=setInterval(()=>{
@@ -157,18 +157,38 @@ async function run() {
     queue=[]; error(e.message); finish('Error');
   }
 }
+function fillDatasets(list, selected) {
+  $('dataset').replaceChildren();
+  const groups={};
+  for(const d of list) {
+    if(!groups[d.group]) {groups[d.group]=document.createElement('optgroup');groups[d.group].label=d.group;$('dataset').append(groups[d.group]);}
+    const option=document.createElement('option');option.value=d.id;option.textContent=`${d.group} · ${d.label}`;groups[d.group].append(option);
+  }
+  if(selected && [...$('dataset').options].some(option=>option.value===selected)) $('dataset').value=selected;
+}
 $('run').addEventListener('click',run);
 $('dataset').addEventListener('change',loadData);
+$('add-dataset').addEventListener('click',()=>$('dataset-file').click());
+$('dataset-file').addEventListener('change',async()=>{
+  const file=$('dataset-file').files[0];
+  $('dataset-file').value='';
+  if(!file)return;
+  error();
+  try {
+    const response=await fetch('/api/datasets',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({name:file.name,text:await file.text()})});
+    const value=await response.json(); if(!response.ok)throw Error(value.error);
+    const listResponse=await fetch('/api/datasets'); if(!listResponse.ok)throw Error('Could not load datasets');
+    fillDatasets(await listResponse.json(), value.id);
+    await loadData();
+  } catch(e) {error(e.message);}
+});
 async function init() {
   reset();
   try {
     const response=await fetch('/api/datasets'); if(!response.ok)throw Error('Could not load datasets');
-    const list=await response.json(); $('dataset').replaceChildren();
-    const groups={};
-    for(const d of list) {
-      if(!groups[d.group]) {groups[d.group]=document.createElement('optgroup');groups[d.group].label=d.group;$('dataset').append(groups[d.group]);}
-      const option=document.createElement('option');option.value=d.id;option.textContent=`${d.group} · ${d.label}`;groups[d.group].append(option);
-    }
+    const list=await response.json();
+    fillDatasets(list);
     const preferred=list.find(d=>d.group==='Sine' && d.label==='Clean'); if(preferred)$('dataset').value=preferred.id;
     await loadData();
   } catch(e) {error(e.message);}

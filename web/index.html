@@ -23,6 +23,8 @@
       <div class="section-title"><span class="section-number">01</span><h2 id="setup-title">Experiment setup</h2></div>
       <div class="dataset-row">
         <label class="field dataset-field">Dataset<select id="dataset" aria-label="Dataset"><option>Loading datasets…</option></select></label>
+        <button type="button" id="add-dataset">Add .txt</button>
+        <input id="dataset-file" type="file" accept=".txt,text/plain" hidden aria-label="Dataset text file">
         <button id="run" disabled><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 3.5 16 10 6 16.5z"/></svg><span>Run experiment</span></button>
       </div>
       <div class="config-grid">
@@ -33,7 +35,7 @@
         <label class="field">Optimizer<select id="optimizer"><option value="adam">Adam</option><option value="sgd">SGD</option></select></label>
         <label class="field">Delay (ms)<input id="delay" type="number" min="0" max="60000" step="1" value="800" required></label>
       </div>
-      <p class="hint">Depth is the number of hidden layers. Width is the neurons per layer. Polynomial methods run degrees 1–20.</p>
+      <p class="hint">Depth is the number of hidden layers. Width is the neurons per layer. Polynomial methods run degrees 1–20. A .txt dataset is two columns, x and y, one point per line.</p>
       <p id="error" class="error" role="alert" hidden></p>
     </section>
     <section class="graphs" aria-labelledby="graphs-title">

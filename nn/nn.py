@@ -11,10 +11,10 @@ DEFAULT_DATA = Path(__file__).resolve().parent.parent / 'no consecutive criteria
 ACTIVATIONS = ('tanh', 'relu', 'sigmoid')
 
 
-def load_data(path):
+def parse_table(text):
     """Read two finite columns, allowing whitespace or commas and # comments."""
     rows = []
-    for number, line in enumerate(Path(path).read_text(encoding='utf-8-sig').splitlines(), 1):
+    for number, line in enumerate(str(text).lstrip('\ufeff').splitlines(), 1):
         fields = line.split('#', 1)[0].replace(',', ' ').split()
         if not fields:
             continue
@@ -31,6 +31,10 @@ def load_data(path):
     if len(data) < 2 or np.ptp(data[:, 0]) == 0:
         raise ValueError('At least two points with distinct x values are required')
     return data[:, :1], data[:, 1:2]
+
+
+def load_data(path):
+    return parse_table(Path(path).read_text(encoding='utf-8-sig'))
 
 
 def activate(z, name):

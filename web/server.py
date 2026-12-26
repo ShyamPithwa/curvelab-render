@@ -8,6 +8,7 @@ from pathlib import Path
 import sys
 import threading
 import time
+from uuid import uuid4
 from urllib.parse import parse_qs, urlsplit
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -15,7 +16,7 @@ WEB = ROOT / 'web'
 sys.path.insert(0, str(ROOT / 'nn'))
 sys.path.insert(0, str(WEB))
 import numpy as np
-from nn import Network, load_data, ACTIVATIONS
+from nn import Network, load_data, parse_table, ACTIVATIONS
 
 try:
     import approx_native
@@ -25,7 +26,11 @@ except ImportError as exc:
 
 DATA_ROOT = ROOT / 'Data-set-for-polynomial-regression-main'
 FILES = {p.relative_to(DATA_ROOT).as_posix(): p for p in sorted(DATA_ROOT.rglob('*.csv'))}
+UPLOADS = {}
+DATA_LOCK = threading.Lock()
 RUN_SLOTS = threading.BoundedSemaphore(2)
+MAX_UPLOAD_BYTES = 1_000_000
+MAX_UPLOAD_POINTS = 20000
 
 
 def datasets():
@@ -36,20 +41,55 @@ def datasets():
         label = 'Clean' if path.parts[1] == 'clean' else (
             'Heteroscedastic noise' if 'hetero' in path.parts[1] else 'Noise · variance ' + path.stem.split('var')[-1])
         result.append({'id': key, 'group': group, 'label': label})
+    with DATA_LOCK:
+        result.extend({'id': key, 'group': 'Uploaded', 'label': item['label']} for key, item in UPLOADS.items())
     return result
 
 
 def read_points(key):
+    with DATA_LOCK:
+        uploaded = UPLOADS.get(key)
+    if uploaded is not None:
+        return uploaded['x'], uploaded['y']
     if key not in FILES:
         raise ValueError('Unknown dataset')
     x, y = load_data(FILES[key])
     return x, y
 
 
+def add_dataset(name, text):
+    if not isinstance(name, str) or not isinstance(text, str):
+        raise ValueError('Choose a .txt dataset')
+    filename = Path(name.replace('\\', '/')).name
+    if not filename.lower().endswith('.txt'):
+        raise ValueError('Choose a .txt dataset')
+    if len(text.encode('utf-8')) > MAX_UPLOAD_BYTES:
+        raise ValueError('Dataset file is too large')
+    x, y = parse_table(text)
+    if len(x) > MAX_UPLOAD_POINTS:
+        raise ValueError(f'A dataset can contain at most {MAX_UPLOAD_POINTS} points')
+    label = Path(filename).stem.strip() or 'Dataset'
+    label = ' '.join(label.split())[:80] or 'Dataset'
+    with DATA_LOCK:
+        taken = {item['label'] for item in UPLOADS.values()}
+        base = label
+        suffix = 2
+        while label in taken:
+            label = f'{base} ({suffix})'
+            suffix += 1
+        key = 'upload/' + uuid4().hex
+        UPLOADS[key] = {'label': label, 'x': x, 'y': y}
+    return {'id': key, 'group': 'Uploaded', 'label': label}
+
+
 def validate(config):
-    if not isinstance(config, dict) or config.get('dataset') not in FILES:
+    if not isinstance(config, dict):
         raise ValueError('Select a valid dataset')
-    for key, low, high in [('epochs', 1, 20000), ('width', 1, 128), ('depth', 1, 5)]:
+    with DATA_LOCK:
+        known = config.get('dataset') in FILES or config.get('dataset') in UPLOADS
+    if not known:
+        raise ValueError('Select a valid dataset')
+    for key, low, high in [('epochs', 1, 20000000), ('width', 1, 128), ('depth', 1, 100)]:
         value = config.get(key)
         if type(value) is not int or not low <= value <= high:
             raise ValueError(f'{key} must be an integer from {low} to {high}')
@@ -142,6 +182,19 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json({'error': str(exc)}, 400)
 
     def do_POST(self):
+        if self.path == '/api/datasets':
+            try:
+                length = int(self.headers.get('Content-Length', '0'))
+                if not 0 < length <= MAX_UPLOAD_BYTES + 4096:
+                    raise ValueError('Dataset file is too large')
+                payload = json.loads(self.rfile.read(length))
+                if not isinstance(payload, dict):
+                    raise ValueError('Invalid dataset')
+                return self.send_json(add_dataset(payload.get('name', ''), payload.get('text', '')))
+            except json.JSONDecodeError:
+                return self.send_json({'error': 'Invalid dataset'}, 400)
+            except (ValueError, TypeError) as exc:
+                return self.send_json({'error': str(exc)}, 400)
         if self.path != '/api/run':
             return self.send_json({'error': 'Not found'}, 404)
         try:

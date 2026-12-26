@@ -213,6 +213,26 @@ button:focus-visible {
     margin-top: 15px
 }
 
+#add-dataset {
+    height: 41px;
+    border: 1px solid #3b6552;
+    border-radius: 8px;
+    background: #1b3029;
+    color: var(--accent);
+    font-weight: 680;
+    padding: 0 16px;
+    white-space: nowrap
+}
+
+#add-dataset:hover {
+    background: #243d33
+}
+
+#add-dataset:disabled {
+    opacity: .55;
+    cursor: default
+}
+
 #run {
     height: 41px;
     border: 0;
