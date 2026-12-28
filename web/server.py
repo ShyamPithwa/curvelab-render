@@ -25,21 +25,29 @@ except ImportError as exc:
                      + str(exc)) from exc
 
 DATA_ROOT = ROOT / 'Data-set-for-polynomial-regression-main'
-FILES = {p.relative_to(DATA_ROOT).as_posix(): p for p in sorted(DATA_ROOT.rglob('*.csv'))}
+FILES = {p.relative_to(DATA_ROOT).as_posix(): p for p in sorted(DATA_ROOT.rglob('*'))
+         if p.is_file() and p.suffix.lower() in ('.csv', '.txt')}
 UPLOADS = {}
 DATA_LOCK = threading.Lock()
 RUN_SLOTS = threading.BoundedSemaphore(2)
 MAX_UPLOAD_BYTES = 1_000_000
 MAX_UPLOAD_POINTS = 20000
+MAX_DEGREE = 20
 
 
 def datasets():
     result = []
     for key in FILES:
         path = Path(key)
-        group = 'Gaussian' if path.parts[0].lower().startswith('ga') else path.parts[0].capitalize()
-        label = 'Clean' if path.parts[1] == 'clean' else (
-            'Heteroscedastic noise' if 'hetero' in path.parts[1] else 'Noise · variance ' + path.stem.split('var')[-1])
+        if path.parts[0] == 'stress_tests':
+            group = 'Stress tests · ' + path.parts[1].replace('_', ' ').title()
+            label = path.stem.replace('_', ' ').title()
+        else:
+            group = 'Gaussian' if path.parts[0].lower().startswith('ga') else path.parts[0].capitalize()
+            category = path.parts[1]
+            label = 'Clean' if category == 'clean' else (
+                'Heteroscedastic noise' if 'hetero' in category else
+                'Noise · variance ' + path.stem.split('var')[-1])
         result.append({'id': key, 'group': group, 'label': label})
     with DATA_LOCK:
         result.extend({'id': key, 'group': 'Uploaded', 'label': item['label']} for key, item in UPLOADS.items())
@@ -89,15 +97,70 @@ def validate(config):
         known = config.get('dataset') in FILES or config.get('dataset') in UPLOADS
     if not known:
         raise ValueError('Select a valid dataset')
-    for key, low, high in [('epochs', 1, 20000000), ('width', 1, 128), ('depth', 1, 100)]:
+    for key in ('epochs', 'width', 'depth'):
         value = config.get(key)
-        if type(value) is not int or not low <= value <= high:
-            raise ValueError(f'{key} must be an integer from {low} to {high}')
+        if type(value) is not int or value < 1:
+            raise ValueError(f'{key} must be a positive integer')
+    batch_size = config.get('batch_size')
+    if type(batch_size) is not int or not 1 <= batch_size <= len(read_points(config['dataset'])[0]):
+        raise ValueError('Batch size must be from 1 to the number of samples in the selected dataset')
     if config.get('activation') not in ACTIVATIONS or config.get('optimizer') not in ('adam', 'sgd'):
         raise ValueError('Invalid activation or optimizer')
-    if os.environ.get('RENDER') and config['epochs'] * config['width'] ** 2 * config['depth'] > 30_000_000:
-        raise ValueError('This configuration is too large for the hosted demo. Reduce epochs, width or depth.')
+    degree_mode = config.get('degree_mode', 'cost')
+    if degree_mode not in ('cost', 'full'):
+        raise ValueError('Degree selection must be cost limited or best from 1–20')
+    config['degree_mode'] = degree_mode
     return config
+
+
+def neural_network_flops(config, sample_count):
+    """Theoretical training budget from the supplied dense-NN cost model."""
+    width, depth = config['width'], config['depth']
+    inputs = outputs = 1
+    weights = inputs * width + (depth - 1) * width ** 2 + width * outputs
+    parameters = weights + depth * width + outputs
+    if config['activation'] == 'relu':
+        activation_cost, derivative_cost, init_scale_cost = 1, 0, 2
+    elif config['activation'] == 'sigmoid':
+        activation_cost, derivative_cost, init_scale_cost = 4, 2, 3
+    else:
+        activation_cost, derivative_cost, init_scale_cost = 1, 2, 3
+    random_sample_cost = 4
+    sample_cost = (6 * weights - 2 * inputs * width + depth * width + 2 * outputs
+                   + depth * width * (activation_cost + derivative_cost))
+    updates = config['epochs'] * math.ceil(sample_count / config['batch_size'])
+    if config['optimizer'] == 'adam':
+        optimizer_cost, scalar_cost, constants = 15, 4, 3
+    else:
+        optimizer_cost, scalar_cost, constants = 3, 0, 1
+    init_cost = weights * random_sample_cost + (depth + 2) * init_scale_cost
+    return (init_cost + constants + config['epochs'] * sample_count * sample_cost
+            + updates * (optimizer_cost * parameters + scalar_cost))
+
+
+def polynomial_flops(method, sample_count, degree):
+    """Generation-cost estimates transcribed from the supplied comparison."""
+    n, d = sample_count, degree
+    if method == 'chebyshev':
+        return (-2 / 3) * d ** 3 + 2 * n * d ** 2 - d ** 2 + 11 * n * d + 13 * n + 1 / 3
+    if method == 'arnoldi':
+        return 2 * n * d ** 2 + d ** 2 + 10 * n * d + 2 * d + 7 * n + 1
+    if method == 'qr':
+        return (d ** 3 / 3 - n * d ** 2 + 2 * d ** 2 + 2 * n ** 2 * d
+                + n * d + 3 * d + 2 * n ** 2 + 6 * n + 4 / 3)
+    raise ValueError('Unknown polynomial method')
+
+
+def maximum_sweep_degree(method, sample_count, budget):
+    total_cost = 0.0
+    maximum = 0
+    for degree in range(1, sample_count):
+        candidate_cost = polynomial_flops(method, sample_count, degree)
+        if total_cost + candidate_cost > budget:
+            break
+        total_cost += candidate_cost
+        maximum = degree
+    return maximum
 
 
 def experiment(config):
@@ -108,44 +171,86 @@ def experiment(config):
     ycenter, yscale = float(y.mean()), float(y.std()) or 1.0
     xn, yn = (x - xcenter) / xscale, (y - ycenter) / yscale
     net = Network(config['width'], config['depth'], config['activation'], seed=42)
-    interval = max(1, math.ceil(config['epochs'] / 20))
+    nn_budget = neural_network_flops(config, len(x))
+    yield {'type': 'budget', 'nn_budget_flops': nn_budget}
+    work_per_epoch = len(x) * config['width'] ** 2 * config['depth']
+    if work_per_epoch >= 10_000_000:
+        interval = 1
+    else:
+        interval = max(1, math.ceil(config['epochs'] / 100))
     steps = net.train_steps(xn, yn, config['epochs'], 0.01 if config['optimizer'] == 'adam' else 0.03,
-                            config['optimizer'], interval)
+                            config['optimizer'], interval, batch_size=config['batch_size'])
     elapsed = 0.0
-    degree = 0
-    times = {name: 0.0 for name in ('qr', 'chebyshev', 'arnoldi')}
-
-    def poly_round(d):
-        for method in times:
-            start = time.perf_counter()
-            fitted, curve = approx_native.fit(method, xs, ys, d, grid.tolist())
-            rmse = float(np.sqrt(np.mean((np.asarray(fitted) - ys) ** 2)))
-            times[method] += (time.perf_counter() - start) * 1000
-            if not np.isfinite(curve).all() or not math.isfinite(rmse):
-                raise ValueError(f'{method} produced a non-finite fit at degree {d}')
-            yield {'type': 'fit', 'method': method, 'step': d, 'rmse': rmse,
-                   'time_ms': times[method], 'curve': curve}
-
     while True:
         start = time.perf_counter()
         try:
             step, _ = next(steps)
         except StopIteration:
             break
+        elapsed += (time.perf_counter() - start) * 1000
         if step == 0:
             continue
         curve = net.forward(((grid - xcenter) / xscale).reshape(-1, 1))[0][:, 0] * yscale + ycenter
         prediction = net.forward(xn)[0] * yscale + ycenter
         rmse = float(np.sqrt(np.mean((prediction - y) ** 2)))
-        elapsed += (time.perf_counter() - start) * 1000
         yield {'type': 'fit', 'method': 'nn', 'step': step, 'rmse': rmse,
-               'time_ms': elapsed, 'curve': curve.tolist()}
-        if degree < 20:
-            degree += 1
-            yield from poly_round(degree)
-    while degree < 20:
-        degree += 1
-        yield from poly_round(degree)
+               'time_ms': elapsed, 'cost_flops': nn_budget, 'curve': curve.tolist()}
+
+    for method in ('qr', 'chebyshev', 'arnoldi'):
+        degree_mode = config.get('degree_mode', 'cost')
+        cost_limited = degree_mode == 'cost'
+        max_degree = (maximum_sweep_degree(method, len(x), nn_budget) if cost_limited
+                      else min(MAX_DEGREE, len(x) - 1))
+        degrees = range(1, max_degree + 1)
+        best = None
+        generation_ms = 0.0
+        generation_cost = 0.0
+        skipped_degrees = []
+        reached_tolerance = False
+        for degree in degrees:
+            yield {'type': 'progress', 'method': method, 'step': degree,
+                   'max_degree': max_degree, 'degree_mode': degree_mode}
+            candidate_cost = polynomial_flops(method, len(x), degree)
+            start = time.perf_counter()
+            try:
+                fitted, curve = approx_native.fit(method, xs, ys, degree, grid.tolist())
+            except RuntimeError as exc:
+                message = str(exc)
+                if 'Back substitution failed' not in message and 'Arnoldi basis stopped growing' not in message:
+                    raise
+                generation_ms += (time.perf_counter() - start) * 1000
+                generation_cost += candidate_cost
+                skipped_degrees.append({'degree': degree, 'reason': message})
+                continue
+            generation_ms += (time.perf_counter() - start) * 1000
+            generation_cost += candidate_cost
+            rmse = float(np.sqrt(np.mean((np.asarray(fitted) - ys) ** 2)))
+            if not np.isfinite(curve).all() or not math.isfinite(rmse):
+                skipped_degrees.append({'degree': degree, 'reason': 'Non-finite fit values'})
+                continue
+            candidate = {'degree': degree, 'curve': curve, 'rmse': rmse}
+            if best is None or rmse < best['rmse']:
+                best = candidate
+            if rmse <= 0.01:
+                reached_tolerance = True
+                if cost_limited:
+                    break
+        if best is None:
+            yield {'type': 'unavailable', 'method': method,
+                   'message': ('No numerically solvable degree was generated.' if skipped_degrees
+                               else 'The NN budget cannot cover a degree-1-to-1 polynomial sweep.'),
+                   'nn_budget_flops': nn_budget, 'max_degree': max_degree,
+                   'cost_flops': generation_cost,
+                   'degree_mode': degree_mode,
+                   'skipped_degrees': skipped_degrees}
+            continue
+        yield {'type': 'fit', 'method': method, 'step': best['degree'], 'rmse': best['rmse'],
+               'time_ms': generation_ms, 'cost_flops': generation_cost,
+               'nn_budget_flops': nn_budget, 'max_degree': max_degree,
+               'degree_mode': degree_mode,
+               'reached_tolerance': reached_tolerance,
+               'skipped_degrees': skipped_degrees,
+               'curve': best['curve']}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -191,7 +296,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not isinstance(payload, dict):
                     raise ValueError('Invalid dataset')
                 return self.send_json(add_dataset(payload.get('name', ''), payload.get('text', '')))
-            except json.JSONDecodeError:
+            except (json.JSONDecodeError, UnicodeDecodeError):
                 return self.send_json({'error': 'Invalid dataset'}, 400)
             except (ValueError, TypeError) as exc:
                 return self.send_json({'error': str(exc)}, 400)
@@ -202,6 +307,8 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 < length <= 4096:
                 raise ValueError('Invalid request size')
             config = validate(json.loads(self.rfile.read(length)))
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            return self.send_json({'error': 'Invalid experiment request'}, 400)
         except (ValueError, TypeError) as exc:
             return self.send_json({'error': str(exc)}, 400)
         if not RUN_SLOTS.acquire(blocking=False):

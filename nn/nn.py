@@ -92,42 +92,53 @@ class Network:
                 delta = (delta @ self.weights[i].T) * derivative(z[i-1], a[i], self.activation)
         return loss, dw, db
 
-    def train_steps(self, x, y, epochs, learning_rate, optimizer='adam', interval=None):
+    def train_steps(self, x, y, epochs, learning_rate, optimizer='adam', interval=None,
+                    batch_size=None, seed=42):
         if epochs < 1 or not np.isfinite(learning_rate) or learning_rate <= 0:
             raise ValueError('Epochs and learning rate must be positive')
         if optimizer not in ('adam', 'sgd'):
             raise ValueError('Unknown optimizer')
+        batch_size = len(x) if batch_size is None else batch_size
+        if type(batch_size) is not int or not 1 <= batch_size <= len(x):
+            raise ValueError('Batch size must be an integer from 1 to the number of samples')
         params = self.weights + self.biases
         first = [np.zeros_like(p) for p in params]
         second = [np.zeros_like(p) for p in params]
+        rng = np.random.default_rng(seed)
+        update = 0
         interval = interval or max(1, epochs // 100)
         yield 0, float(np.mean((self.forward(x)[0] - y) ** 2))
-        for step in range(1, epochs + 1):
-            loss, dw, db = self.gradients(x, y)
-            if not np.isfinite(loss):
-                raise ValueError('Training diverged. Try a smaller learning rate.')
-            for p, g, m, v in zip(params, dw + db, first, second):
-                if optimizer == 'sgd':
-                    p -= learning_rate * g
-                    continue
-                m *= 0.9
-                m += 0.1 * g
-                v *= 0.999
-                v += 0.001 * g * g
-                p -= learning_rate * (m / (1 - 0.9 ** step)) / (np.sqrt(v / (1 - 0.999 ** step)) + 1e-8)
-            if step % interval == 0 or step == epochs:
+        for epoch in range(1, epochs + 1):
+            order = rng.permutation(len(x))
+            for start in range(0, len(x), batch_size):
+                indices = order[start:start + batch_size]
+                loss, dw, db = self.gradients(x[indices], y[indices])
+                if not np.isfinite(loss):
+                    raise ValueError('Training diverged. Try a smaller learning rate.')
+                update += 1
+                for p, g, m, v in zip(params, dw + db, first, second):
+                    if optimizer == 'sgd':
+                        p -= learning_rate * g
+                        continue
+                    m *= 0.9
+                    m += 0.1 * g
+                    v *= 0.999
+                    v += 0.001 * g * g
+                    p -= learning_rate * (m / (1 - 0.9 ** update)) / (np.sqrt(v / (1 - 0.999 ** update)) + 1e-8)
+            if epoch % interval == 0 or epoch == epochs:
                 current_loss = float(np.mean((self.forward(x)[0] - y) ** 2))
                 if not np.isfinite(current_loss):
                     raise ValueError('Training diverged. Try a smaller learning rate.')
-                yield step, current_loss
+                yield epoch, current_loss
 
-    def train(self, x, y, epochs, learning_rate, optimizer='adam'):
-        history = list(self.train_steps(x, y, epochs, learning_rate, optimizer))
+    def train(self, x, y, epochs, learning_rate, optimizer='adam', batch_size=None, seed=42):
+        history = list(self.train_steps(x, y, epochs, learning_rate, optimizer,
+                                        batch_size=batch_size, seed=seed))
         return history
 
 
 def fit(path=DEFAULT_DATA, epochs=2000, activation='tanh', width=32, depth=2,
-        learning_rate=0.01, seed=42, points=201):
+        learning_rate=0.01, seed=42, points=201, batch_size=None):
     if points < 2:
         raise ValueError('At least two output points are required')
     x, y = load_data(path)
@@ -138,7 +149,8 @@ def fit(path=DEFAULT_DATA, epochs=2000, activation='tanh', width=32, depth=2,
     xn = (x - x_center) / x_scale
     yn = (y - y_center) / y_scale
     net = Network(width, depth, activation, seed)
-    history = net.train(xn, yn, epochs, learning_rate)
+    batch_size = len(xn) if batch_size is None else batch_size
+    history = net.train(xn, yn, epochs, learning_rate, batch_size=batch_size, seed=seed)
     grid = np.linspace(x.min(), x.max(), points).reshape(-1, 1)
     curve = net.forward((grid - x_center) / x_scale)[0] * y_scale + y_center
     fitted = net.forward(xn)[0] * y_scale + y_center
@@ -146,7 +158,8 @@ def fit(path=DEFAULT_DATA, epochs=2000, activation='tanh', width=32, depth=2,
     return {
         'method': 'Neural network',
         'config': {'epochs': epochs, 'activation': activation, 'width': width,
-                   'depth': depth, 'learning_rate': learning_rate, 'seed': seed},
+                   'depth': depth, 'learning_rate': learning_rate, 'seed': seed,
+                   'batch_size': batch_size},
         'mse': mse, 'rmse': float(np.sqrt(mse)),
         'curve': [{'x': float(a), 'y': float(b)} for a, b in zip(grid[:, 0], curve[:, 0])],
         'history': [{'epoch': e, 'mse': float(loss * y_scale ** 2)} for e, loss in history],
@@ -160,6 +173,7 @@ def main():
     parser.add_argument('--activation', choices=ACTIVATIONS, default='tanh')
     parser.add_argument('--width', type=int, default=32, help='Neurons per hidden layer')
     parser.add_argument('--depth', type=int, default=2, help='Number of hidden layers')
+    parser.add_argument('--batch-size', type=int, help='Samples per optimizer update (default: full dataset)')
     parser.add_argument('--lr', type=float, default=0.01)
     parser.add_argument('--seed', type=int, default=42)
     parser.add_argument('--points', type=int, default=201)
@@ -167,7 +181,7 @@ def main():
     args = parser.parse_args()
     try:
         result = fit(args.data, args.epochs, args.activation, args.width, args.depth,
-                     args.lr, args.seed, args.points)
+                     args.lr, args.seed, args.points, args.batch_size)
         payload = json.dumps(result, allow_nan=False)
         if args.output:
             args.output.write_text(payload + '\n', encoding='utf-8')

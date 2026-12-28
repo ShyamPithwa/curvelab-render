@@ -1,3 +1,7 @@
+/*python3 -m pip install -r web/requirements.txt
+python3 web/build_native.py
+python3 web/server.py*/
+
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
 #include "factorizations.h"
@@ -20,7 +24,7 @@ std::pair<vector<double>, vector<double>> fit(
     const std::string& method, const vector<double>& x, const vector<double>& y,
     int degree, const vector<double>& grid)
 {
-    if (x.size() != y.size() || x.size() < 2 || degree < 1 || degree >= (int)x.size() || degree > 20)
+    if (x.size() != y.size() || x.size() < 2 || degree < 1 || degree >= (int)x.size())
         throw std::invalid_argument("Invalid data or degree");
     auto bounds = std::minmax_element(x.begin(), x.end());
     double center = (*bounds.first + *bounds.second) / 2;

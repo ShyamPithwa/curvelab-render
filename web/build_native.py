@@ -20,8 +20,16 @@ elif compiler:
 else:
     raise SystemExit('Install a C++17 compiler (g++ or clang++) first.')
 output = Path(__file__).parent / ('approx_native' + sysconfig.get_config_var('EXT_SUFFIX'))
+include_candidates = (
+    Path(sysconfig.get_path('include')),
+    Path(sysconfig.get_config_var('INCLUDEPY') or ''),
+    Path(sys.base_prefix) / 'Headers',
+)
+python_include = next((path for path in include_candidates if (path / 'Python.h').is_file()), None)
+if python_include is None:
+    raise SystemExit('Python development headers (Python.h) are unavailable. Install a Python development build first.')
 command = compiler_command + ['-O2', '-std=c++17', '-shared', '-I' + pybind11.get_include(),
-           '-I' + sysconfig.get_path('include'), '-I' + str(SRC / 'Headers'),
+           '-I' + str(python_include), '-I' + str(SRC / 'Headers'),
            str(Path(__file__).with_name('native.cpp')),
            str(SRC / 'QR Algorithm' / 'factorizations.cpp'),
            str(SRC / 'Chebyshev Algorithm' / 'Chebyshev.cpp'),
@@ -34,5 +42,7 @@ if os.name == 'nt':
                     ('python' + str(sys.version_info.major) + str(sys.version_info.minor) + '.lib'))]
 else:
     command.insert(1, '-fPIC')
+    if sys.platform == 'darwin':
+        command += ['-undefined', 'dynamic_lookup']
 subprocess.run(command, check=True)
 print('Built', output)

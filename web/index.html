@@ -28,14 +28,17 @@
         <button id="run" disabled><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 3.5 16 10 6 16.5z"/></svg><span>Run experiment</span></button>
       </div>
       <div class="config-grid">
-        <label class="field">Epochs<input id="epochs" type="number" min="1" max="20000" value="2000"></label>
-        <label class="field">Depth<input id="depth" type="number" min="1" max="5" value="2"></label>
-        <label class="field">Width<input id="width" type="number" min="1" max="128" value="32"></label>
+        <label class="field">Epochs<input id="epochs" type="number" min="1" value="2000"></label>
+        <label class="field">Depth<input id="depth" type="number" min="1" value="2"></label>
+        <label class="field">Width<input id="width" type="number" min="1" value="32"></label>
+        <label class="field">Batch size<input id="batch-size" type="number" min="1" value="32"></label>
         <label class="field">Activation<select id="activation"><option value="tanh">Tanh</option><option value="relu">ReLU</option><option value="sigmoid">Sigmoid</option></select></label>
         <label class="field">Optimizer<select id="optimizer"><option value="adam">Adam</option><option value="sgd">SGD</option></select></label>
-        <label class="field">Delay (ms)<input id="delay" type="number" min="0" max="60000" step="1" value="800" required></label>
+        <label class="field">Degree selection<select id="degree"><option value="cost">Cost limited</option><option value="full">Best from 1–20</option></select></label>
       </div>
-      <p class="hint">Depth is the number of hidden layers. Width is the neurons per layer. Polynomial methods run degrees 1–20. A .txt dataset is two columns, x and y, one point per line.</p>
+      <p class="hint">Depth is the number of hidden layers. Width is the neurons per layer. Batch size is the number of data points per NN update; it cannot exceed the selected dataset size. Cost assumptions: random draw = 4 FLOPs; initialization scale = 2 for ReLU/He and 3 otherwise; activation/derivative = ReLU 1/0, tanh 1/2, sigmoid 4/2 FLOPs per neuron. A .txt dataset is two columns, x and y, one point per line.</p>
+      <p class="hint">Cost limited searches while the NN budget allows and stops at RMSE 0.01. Best from 1–20 evaluates all valid degrees up to 20 and keeps the lowest training RMSE. Degrees must be smaller than the dataset size.</p>
+      <p class="hint">NN training budget: <strong id="nn-budget">Computed when the experiment runs</strong></p>
       <p id="error" class="error" role="alert" hidden></p>
     </section>
     <section class="graphs" aria-labelledby="graphs-title">
@@ -47,8 +50,8 @@
     </section>
     <section class="comparison panel" aria-labelledby="comparison-title">
       <div class="section-title"><span class="section-number">03</span><h2 id="comparison-title">Performance comparison</h2></div>
-      <p class="subtext">Best training RMSE observed for each method. Lower is better.</p>
-      <div class="table-wrap"><table><thead><tr><th>Method</th><th>Best step</th><th>Train RMSE</th><th>Compute time</th></tr></thead><tbody id="results"></tbody></table></div>
+      <p class="subtext">Best training RMSE is lower when the fit is better. Cost estimates cover the full NN training run or all attempted polynomial degrees.</p>
+      <div class="table-wrap"><table><thead><tr><th>Method</th><th>Best step</th><th>Train RMSE</th><th>Compute time</th><th>Cost (FLOPs)</th></tr></thead><tbody id="results"></tbody></table></div>
     </section>
     <footer>CurveLab <span>·</span> Local numerical experiment</footer>
   </main>
