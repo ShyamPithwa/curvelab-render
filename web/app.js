@@ -7,9 +7,75 @@ const methods = [
 const $ = id => document.getElementById(id);
 const states = Object.fromEntries(methods.map(m => [m.id, {best:null, current:null}]));
 let data = null, grid = [], running = false, controller = null, dataController = null, dataRequest = 0;
+let approximationModels = {};
+let approximationModelMath = {};
+let approximationLatex = {};
+function convergenceBusy() {
+  return typeof convergenceIsRunning === 'function' && convergenceIsRunning();
+}
+function syncDatasetToConvergence(autoRun) {
+  if (typeof syncConvergenceFromMain === 'function') syncConvergenceFromMain(autoRun);
+}
+
+function downloadLatexDocument(sections, filename) {
+  if (!methods.every(m => typeof sections[m.id] === 'string' && sections[m.id])) return;
+  const documentText = [
+    '\\documentclass{article}',
+    '\\usepackage[T1]{fontenc}',
+    '\\usepackage{amsmath,amssymb}',
+    '\\allowdisplaybreaks[4]',
+    '\\begin{document}',
+    '\\title{CurveLab Fitted Functions}\\date{}\\maketitle',
+    ...methods.map(m => sections[m.id]),
+    '\\end{document}',
+    ''
+  ].join('\n');
+  const url = URL.createObjectURL(new Blob([documentText], {type:'application/x-tex'}));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function renderMathView(container, data) {
+  if (!data || typeof data.latex !== 'string') return;
+  if (typeof data.mathml === 'string') {
+    const doc = new DOMParser().parseFromString(data.mathml, 'application/xml');
+    const root = doc.documentElement;
+    if (root.localName === 'math' && root.namespaceURI === 'http://www.w3.org/1998/Math/MathML') {
+      const area = document.createElement('div');
+      area.className = 'math-view';
+      area.append(document.importNode(root, true));
+      container.append(area);
+    }
+  }
+  const source = document.createElement('details');
+  const title = document.createElement('summary');
+  title.textContent = 'LaTeX source';
+  const code = document.createElement('pre');
+  code.textContent = data.latex;
+  source.append(title, code);
+  container.append(source);
+}
+
+function appendModelMath(container, data) {
+  if (!data) return;
+  renderMathView(container, data);
+  if (data.parameters) {
+    const parameters = document.createElement('details');
+    const title = document.createElement('summary');
+    title.textContent = 'Numerical parameters';
+    parameters.append(title);
+    parameters.addEventListener('toggle', () => {
+      if (parameters.open && parameters.childElementCount === 1) renderMathView(parameters, data.parameters);
+    });
+    container.append(parameters);
+  }
+}
 const fmt = n => n == null ? '—' : (Math.abs(n) < .001 || Math.abs(n) >= 1000 ? n.toExponential(3) : n.toFixed(5));
 const workFmt = n => n >= 1e9 ? `${(n/1e9).toFixed(2)}B` : n >= 1e6 ? `${(n/1e6).toFixed(2)}M` : n >= 1e3 ? `${(n/1e3).toFixed(1)}k` : `${Math.round(n)}`;
-const stepLabel = (id, n, event=null) => id === 'nn' ? `Epoch ${n.toLocaleString()}` :
+const stepLabel = (id, n, event=null) => id === 'nn' ? `Epoch ${n.toLocaleString()}${event?.activation ? ' · ' + event.activation + ' / ' + event.optimizer : ''}${event?.reused ? ' · Reused' : ''}` :
   `Best degree ${n}${event?.max_degree != null ? ` / max ${event.max_degree}` : ''}${event?.cost_flops != null ? ` · ${workFmt(event.cost_flops)} FLOPs` : ''}${event?.skipped_degrees?.length ? ` · ${event.skipped_degrees.length} skipped` : ''}`;
 
 for (const m of methods) {
@@ -65,6 +131,18 @@ function draw(id, curve=null) {
   chart.append(svg('text',{x:right,y:247,'text-anchor':'end'},'x'));
 }
 function reset() {
+  $('model-search-results').hidden = true;
+  $('model-search-rows').replaceChildren();
+  approximationModels = {};
+  approximationModelMath = {};
+  approximationLatex = {};
+  $('download-approximation-latex').disabled = true;
+  $('download-approximation-models').disabled = true;
+  $('approximation-model-sources').replaceChildren();
+  const placeholder = document.createElement('p');
+  placeholder.className = 'hint';
+  placeholder.textContent = 'Functions will appear as fits finish.';
+  $('approximation-model-sources').append(placeholder);
   for(const m of methods) {
     states[m.id]={best:null,current:null};
     $(`skips-${m.id}`).hidden=true; $(`skips-${m.id}`).querySelector('ul').replaceChildren();
@@ -72,6 +150,66 @@ function reset() {
   }
   table();
 }
+function showModelSearch(event) {
+  const details = $('model-search-results');
+  details.hidden = false;
+  details.open = true;
+  $('model-search-winner').textContent = 'Selected ' + event.selected + ' / ' + event.selected_optimizer +
+    ' by training RMSE · ' + (event.reused_count || 0) + ' reused · New training cost ' +
+    workFmt(event.executed_cost_flops ?? event.total_cost_flops) + ' FLOPs';
+  const rows = $('model-search-rows');
+  rows.replaceChildren();
+  for (const result of event.results) {
+    const row = document.createElement('tr');
+    if (result.activation === event.selected && result.optimizer === event.selected_optimizer) row.className = 'winner';
+    for (const value of [result.activation + (result.reused ? ' · Reused' : ''), result.optimizer, result.error || fmt(result.train_rmse)]) {
+      const cell = document.createElement('td');
+      cell.textContent = value;
+      row.append(cell);
+    }
+    rows.append(row);
+  }
+}
+function showApproximationModel(event) {
+  const method = methods.find(m => m.id === event.method);
+  if (!method || typeof event.source !== 'string') return;
+  approximationModels[method.id] = event.source;
+  approximationModelMath[method.id] = event.math;
+  if (typeof event.latex_full === 'string') approximationLatex[method.id] = event.latex_full;
+  $('download-approximation-latex').disabled = !methods.every(m => approximationLatex[m.id]);
+  const container = $('approximation-model-sources');
+  container.replaceChildren();
+  for (const m of methods) {
+    if (!approximationModels[m.id]) continue;
+    const details = document.createElement('details');
+    details.open = true;
+    const summary = document.createElement('summary');
+    summary.textContent = m.name;
+    const code = document.createElement('pre');
+    code.textContent = approximationModels[m.id];
+    details.append(summary);
+    appendModelMath(details, approximationModelMath[m.id]);
+    const python = document.createElement('details');
+    const pythonTitle = document.createElement('summary');
+    pythonTitle.textContent = 'Python function';
+    python.append(pythonTitle, code);
+    details.append(python);
+    container.append(details);
+  }
+  $('download-approximation-models').disabled = false;
+}
+$('download-approximation-latex').addEventListener('click', () =>
+  downloadLatexDocument(approximationLatex, 'curvelab_approximation_functions.tex'));
+$('download-approximation-models').addEventListener('click', () => {
+  const sources = methods.map(m => approximationModels[m.id]).filter(Boolean);
+  if (!sources.length) return;
+  const url = URL.createObjectURL(new Blob([sources.join('\n')], {type:'text/x-python'}));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'curvelab_approximation_functions.py';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
 function showSkipped(event) {
   const details=$(`skips-${event.method}`), list=details.querySelector('ul');
   const skipped=event.skipped_degrees || [];
@@ -120,6 +258,7 @@ function showUnavailable(event) {
 }
 function finish(label='Complete') {
   running=false;
+  $('convergence-controls').disabled=false;
   $('run').classList.remove('running'); $('run').querySelector('span').textContent='Run experiment';
   for(const m of methods) {
     const b=states[m.id].best;
@@ -127,6 +266,9 @@ function finish(label='Complete') {
   }
   setStatus(label,label==='Complete'?'done':'');
   for(const el of document.querySelectorAll('.setup input, .setup select, #add-dataset')) el.disabled=false;
+  if(label==='Complete' && typeof refreshConvergenceAfterApproximation === 'function') {
+    refreshConvergenceAfterApproximation();
+  }
 }
 function stop() {
   controller?.abort(); finish('Stopped');
@@ -150,9 +292,9 @@ async function loadData() {
     if(Number(batchInput.value)>data.x.length) batchInput.value=String(data.x.length);
     const lo=Math.min(...data.x), hi=Math.max(...data.x);
     grid=Array.from({length:241},(_,i)=>lo+(hi-lo)*i/240);
-    reset(); setStatus('Ready'); $('run').disabled=false;
+    reset(); setStatus('Ready'); $('run').disabled=convergenceBusy();
   } catch(e) {if(e.name!=='AbortError' && request===dataRequest){error(e.message);setStatus('Dataset unavailable');}}
-  finally {if(request===dataRequest && activeController===dataController && !running)$('run').disabled=!data;}
+  finally {if(request===dataRequest && activeController===dataController && !running)$('run').disabled=!data || convergenceBusy();}
 }
 async function readJson(response, fallback) {
   let value;
@@ -161,13 +303,14 @@ async function readJson(response, fallback) {
   if(!response.ok) throw Error(typeof value?.error==='string' ? value.error : fallback);
   return value;
 }
-function validFit(event) {
+function validFit(event, expectedLength=grid.length) {
   return event && event.type==='fit' && states[event.method] && Number.isSafeInteger(event.step) && event.step>=1 &&
     Number.isFinite(event.rmse) && event.rmse>=0 && Number.isFinite(event.time_ms) && event.time_ms>=0 &&
-    Array.isArray(event.curve) && event.curve.length===grid.length && event.curve.every(Number.isFinite);
+    Array.isArray(event.curve) && event.curve.length===expectedLength && event.curve.every(Number.isFinite);
 }
 async function run() {
   if(running) {stop();return;}
+  if(convergenceBusy()) return;
   const config={dataset:$('dataset').value,epochs:Number($('epochs').value),depth:Number($('depth').value),
     width:Number($('width').value),batch_size:Number($('batch-size').value),
     activation:$('activation').value,optimizer:$('optimizer').value,
@@ -176,6 +319,7 @@ async function run() {
   error(); reset(); $('nn-budget').textContent='Computing…'; running=true; controller=new AbortController();
   const activeController=controller;
   $('run').classList.add('running'); $('run').querySelector('span').textContent='Stop experiment';
+  $('convergence-controls').disabled=true;
   for(const el of document.querySelectorAll('.setup input, .setup select, #add-dataset'))el.disabled=true;
   setStatus('Running','active');
   try {
@@ -193,6 +337,12 @@ async function run() {
         if(event.type==='error')throw Error(event.error);
         if(event.type==='done')receivedDone=true;
         if(event.type==='budget') {showBudget(event);continue;}
+        if(event.type==='activation_progress') {
+          setStatus(`${event.reused ? 'Reusing' : 'Training'} ${event.activation} / ${event.optimizer} (${event.index}/${event.count})`, 'active');
+          continue;
+        }
+        if(event.type==='activation_search') {showModelSearch(event);setStatus('Fitting polynomials','active');continue;}
+        if(event.type==='model') {showApproximationModel(event);continue;}
         if(event.type==='progress') {showProgress(event);continue;}
         if(event.type==='unavailable') {showUnavailable(event);continue;}
         if(event.type==='fit') {
@@ -221,8 +371,39 @@ function fillDatasets(list, selected) {
   }
   if(selected && [...$('dataset').options].some(option=>option.value===selected)) $('dataset').value=selected;
 }
+async function loadModelOptions() {
+  const labels = {tanh:'Tanh', relu:'ReLU', sigmoid:'Sigmoid', leaky_relu:'Leaky ReLU',
+    elu:'ELU', selu:'SELU', gelu:'GELU (tanh approximation)', swish:'Swish', softplus:'Softplus',
+    adam:'Adam', sgd:'SGD'};
+  const activation = $('activation'), optimizer = $('optimizer');
+  activation.disabled = optimizer.disabled = true;
+  try {
+    const options = await readJson(await fetch('/api/options', {cache:'no-store'}), 'Could not load model options');
+    if (!Array.isArray(options.activations) || !options.activations.length ||
+        !Array.isArray(options.optimizers) || !options.optimizers.length)
+      throw Error('Invalid model options');
+    for (const [select, values] of [[activation, options.activations], [optimizer, options.optimizers]]) {
+      const selected = select.value;
+      select.replaceChildren(...values.map(value => new Option(labels[value] || value, value)));
+      if (options.combination_search) select.add(new Option(select === activation ? 'All activations' : 'All optimizers', 'all'));
+      if (values.includes(selected)) select.value = selected;
+    }
+    $('activation-status').hidden = true;
+  } catch {
+    // Older servers do not expose model options. Keep their original choices usable.
+    activation.replaceChildren(...['tanh','relu','sigmoid'].map(value => new Option(labels[value], value)));
+    optimizer.replaceChildren(...['adam','sgd'].map(value => new Option(labels[value], value)));
+    $('activation-status').textContent = 'This server may be running an older version. Restart or redeploy CurveLab to enable the additional activations.';
+    $('activation-status').hidden = false;
+  } finally {
+    activation.disabled = optimizer.disabled = false;
+  }
+}
 $('run').addEventListener('click',run);
-$('dataset').addEventListener('change',loadData);
+$('dataset').addEventListener('change',()=>{
+  syncDatasetToConvergence(true);
+  loadData();
+});
 $('add-dataset').addEventListener('click',()=>$('dataset-file').click());
 $('dataset-file').addEventListener('change',async()=>{
   const file=$('dataset-file').files[0];
@@ -234,18 +415,23 @@ $('dataset-file').addEventListener('change',async()=>{
       body:JSON.stringify({name:file.name,text:await file.text()})});
     const value=await readJson(response,'Could not add dataset');
     const listResponse=await fetch('/api/datasets');
-    fillDatasets(await readJson(listResponse,'Could not load datasets'), value.id);
+    const list=await readJson(listResponse,'Could not load datasets');
+    fillDatasets(list, value.id);
+    fillConvergenceDatasets(list);
+    syncDatasetToConvergence(true);
     await loadData();
   } catch(e) {error(e.message);}
 });
 async function init() {
   reset();
   try {
+    await loadModelOptions();
     const response=await fetch('/api/datasets');
     const list=await readJson(response,'Could not load datasets');
     if(!Array.isArray(list) || !list.length)throw Error('No datasets are available.');
     fillDatasets(list);
     const preferred=list.find(d=>d.group==='Sine' && d.label==='Clean'); if(preferred)$('dataset').value=preferred.id;
+    syncDatasetToConvergence(false);
     await loadData();
   } catch(e) {error(e.message);}
 }

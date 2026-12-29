@@ -568,3 +568,273 @@ footer span {
         font-size: 18px
     }
 }
+
+.convergence {
+    margin-top: 26px;
+    padding: 22px 24px
+}
+
+#convergence-controls {
+    border: 0;
+    padding: 0;
+    margin: 0;
+    min-width: 0
+}
+
+#convergence-upload {
+    height: 41px;
+    border: 1px solid #3b6552;
+    border-radius: 8px;
+    background: #1b3029;
+    color: var(--accent);
+    font-weight: 680;
+    padding: 0 16px;
+    white-space: nowrap
+}
+
+.true-field {
+    margin-top: 18px
+}
+
+.true-field textarea {
+    resize: vertical;
+    min-height: 90px;
+    border: 1px solid #35414d;
+    border-radius: 8px;
+    background: var(--input);
+    color: var(--text);
+    padding: 12px;
+    font: 14px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace
+}
+
+.true-field textarea:focus {
+    outline: 2px solid #55dfad55;
+    border-color: var(--accent)
+}
+
+.primary-button {
+    margin-top: 14px;
+    border: 0;
+    border-radius: 8px;
+    padding: 11px 18px;
+    background: var(--accent);
+    color: #09271c;
+    font-weight: 730
+}
+
+.primary-button:disabled {
+    opacity: .55;
+    cursor: default
+}
+
+.convergence-plot {
+    border-top: 1px solid var(--border);
+    margin-top: 22px;
+    padding-top: 18px
+}
+
+.convergence-plot .chart {
+    max-height: 430px
+}
+
+.zero-line {
+    stroke: #82919e;
+    stroke-width: 1.3;
+    stroke-dasharray: 5 4
+}
+
+.convergence-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px 22px;
+    color: var(--muted);
+    font-size: 12px
+}
+
+.convergence-legend label {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    cursor: pointer
+}
+
+.convergence-legend i {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%
+}
+
+.convergence-legend input {
+    accent-color: var(--accent);
+    cursor: pointer
+}
+
+.range-controls {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px;
+    margin-top: 18px
+}
+
+.activation-search-controls {
+    display: flex;
+    align-items: end;
+    flex-wrap: wrap;
+    gap: 14px 24px;
+    margin-top: 18px
+}
+
+.check-field {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 41px;
+    color: var(--text);
+    font-weight: 600
+}
+
+.check-field input {
+    accent-color: var(--accent)
+}
+
+.secondary-button {
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--input);
+    color: var(--text);
+    padding: 10px 14px
+}
+
+.sample-evaluation {
+    margin-top: 24px;
+    border-top: 1px solid var(--border);
+    padding-top: 18px
+}
+
+.sample-evaluation h3 {
+    margin: 22px 0 10px
+}
+
+.sample-summary {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 10px
+}
+
+.sample-summary span {
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 6px 9px;
+    color: var(--muted);
+    font-size: 12px
+}
+
+.sample-evaluation th,
+.sample-evaluation td {
+    white-space: nowrap
+}
+
+.decision-panel {
+    margin-top: 24px;
+    border-top: 1px solid var(--border);
+    padding-top: 18px
+}
+
+.decision-min {
+    color: #55dfad;
+    font-weight: 700
+}
+
+.decision-winner {
+    margin: 14px 0 6px;
+    font-weight: 650
+}
+
+#decision-results details,
+.decision-formula-source,
+#decision-formulas details {
+    margin-top: 12px
+}
+
+#decision-results summary,
+.decision-formula-source summary,
+#decision-formulas summary {
+    cursor: pointer
+}
+
+#decision-latex {
+    overflow: auto;
+    max-height: 300px;
+    padding: 10px;
+    background: var(--input);
+    border-radius: 6px
+}
+
+#activation-results {
+    margin-top: 16px;
+    color: var(--muted)
+}
+
+#activation-results summary {
+    cursor: pointer
+}
+
+.model-exports {
+    margin-top: 22px;
+    border-top: 1px solid var(--border);
+    padding-top: 18px
+}
+
+.model-exports details {
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    margin-top: 8px;
+    padding: 10px 12px
+}
+
+.model-exports summary {
+    cursor: pointer;
+    font-weight: 600
+}
+
+.model-exports pre {
+    max-height: 340px;
+    overflow: auto;
+    padding: 12px;
+    background: var(--input);
+    border-radius: 6px;
+    font-size: 12px;
+    line-height: 1.5
+}
+
+.math-view {
+    overflow-x: auto;
+    padding: 12px 4px;
+    color: var(--text)
+}
+
+.math-view math {
+    font-size: 1.12rem
+}
+
+.model-exports details details {
+    border: 0;
+    margin-top: 5px;
+    padding: 5px 0;
+    color: var(--muted)
+}
+
+.range-controls input:disabled {
+    opacity: .5
+}
+
+@media(max-width:760px) {
+    .convergence {
+        padding: 17px
+    }
+
+    .range-controls {
+        grid-template-columns: 1fr
+    }
+}

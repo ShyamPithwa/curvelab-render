@@ -32,12 +32,18 @@
         <label class="field">Depth<input id="depth" type="number" min="1" value="2"></label>
         <label class="field">Width<input id="width" type="number" min="1" value="32"></label>
         <label class="field">Batch size<input id="batch-size" type="number" min="1" value="32"></label>
-        <label class="field">Activation<select id="activation"><option value="tanh">Tanh</option><option value="relu">ReLU</option><option value="sigmoid">Sigmoid</option></select></label>
+        <label class="field">Activation<select id="activation">
+          <option value="tanh">Tanh</option><option value="relu">ReLU</option><option value="sigmoid">Sigmoid</option>
+          <option value="leaky_relu">Leaky ReLU</option><option value="elu">ELU</option><option value="selu">SELU</option>
+          <option value="gelu">GELU (tanh approximation)</option><option value="swish">Swish</option><option value="softplus">Softplus</option>
+        </select></label>
         <label class="field">Optimizer<select id="optimizer"><option value="adam">Adam</option><option value="sgd">SGD</option></select></label>
         <label class="field">Degree selection<select id="degree"><option value="cost">Cost limited</option><option value="full">Best from 1–20</option></select></label>
       </div>
-      <p class="hint">Depth is the number of hidden layers. Width is the neurons per layer. Batch size is the number of data points per NN update; it cannot exceed the selected dataset size. Cost assumptions: random draw = 4 FLOPs; initialization scale = 2 for ReLU/He and 3 otherwise; activation/derivative = ReLU 1/0, tanh 1/2, sigmoid 4/2 FLOPs per neuron. A .txt dataset is two columns, x and y, one point per line.</p>
+      <p class="hint">Depth is the number of hidden layers. Width is the neurons per layer. Batch size is the number of data points per NN update; it cannot exceed the selected dataset size. Cost estimates include activation-specific forward and derivative costs. A .txt dataset is two columns, x and y, one point per line.</p>
+      <p id="activation-status" class="hint" role="status" hidden></p>
       <p class="hint">Cost limited searches while the NN budget allows and stops at RMSE 0.01. Best from 1–20 evaluates all valid degrees up to 20 and keeps the lowest training RMSE. Degrees must be smaller than the dataset size.</p>
+      <p class="hint">Choose All activations or All optimizers to search those settings sequentially. The best combination is selected by training RMSE.</p>
       <p class="hint">NN training budget: <strong id="nn-budget">Computed when the experiment runs</strong></p>
       <p id="error" class="error" role="alert" hidden></p>
     </section>
@@ -47,14 +53,121 @@
         <div id="status" class="status"><i></i><span>Ready</span></div>
       </div>
       <div id="cards" class="cards"></div>
+      <details id="model-search-results" class="panel model-search-results" hidden>
+        <summary>Activation and optimizer search results</summary>
+        <p id="model-search-winner" class="hint"></p>
+        <div class="table-wrap"><table><thead><tr><th>Activation</th><th>Optimizer</th><th>Training RMSE</th></tr></thead><tbody id="model-search-rows"></tbody></table></div>
+      </details>
+      <section class="model-exports" aria-labelledby="approximation-functions-title">
+        <div class="section-heading">
+          <div><h2 id="approximation-functions-title">Approximation functions</h2><p>Mathematical equations for the best fits above. Displayed coefficients are rounded.</p></div>
+          <div class="export-buttons">
+            <button type="button" id="download-approximation-models" class="primary-button" disabled>Download .py</button>
+            <button type="button" id="download-approximation-latex" class="primary-button" disabled>Download all .tex</button>
+          </div>
+        </div>
+        <p class="hint">The combined LaTeX download becomes available when all four fits are generated.</p>
+        <div id="approximation-model-sources"><p class="hint">Run an experiment to generate the functions.</p></div>
+      </section>
     </section>
     <section class="comparison panel" aria-labelledby="comparison-title">
       <div class="section-title"><span class="section-number">03</span><h2 id="comparison-title">Performance comparison</h2></div>
       <p class="subtext">Best training RMSE is lower when the fit is better. Cost estimates cover the full NN training run or all attempted polynomial degrees.</p>
       <div class="table-wrap"><table><thead><tr><th>Method</th><th>Best step</th><th>Train RMSE</th><th>Compute time</th><th>Cost (FLOPs)</th></tr></thead><tbody id="results"></tbody></table></div>
     </section>
+    <section class="convergence panel" aria-labelledby="convergence-title">
+      <div class="section-title"><span class="section-number">04</span><h2 id="convergence-title">Convergence</h2></div>
+      <p class="subtext">Fit a dataset with all four methods and compare each approximation with the true function over the dataset’s x range.</p>
+      <fieldset id="convergence-controls">
+        <label class="check-field"><input id="auto-convergence" type="checkbox" checked> Automatically run when the approximation dataset changes</label>
+        <div class="dataset-row">
+          <label class="field dataset-field">Dataset<select id="convergence-dataset" aria-label="Convergence dataset"></select></label>
+          <button type="button" id="convergence-upload">Add .txt</button>
+          <input id="convergence-file" type="file" accept=".txt,text/plain" hidden>
+        </div>
+        <label class="field true-field">Python function preset
+          <select id="function-preset"><option value="custom">Custom function</option></select>
+        </label>
+        <label class="field true-field">True function or reference (Python)
+          <textarea id="true-function" rows="4" spellcheck="false">def f_true(x):
+    return np.sin(x)</textarea>
+        </label>
+        <p id="interpolation-notice" class="hint" hidden>This dataset has no verified formula. The estimated reference linearly interpolates its samples and holds the nearest endpoint outside the data range. Enter the original function if you know it.</p>
+        <div class="range-controls">
+          <label class="field">Graph x-range
+            <select id="convergence-range-mode"><option value="dataset">Dataset range</option><option value="custom">Custom range</option></select>
+          </label>
+          <label class="field">Minimum x<input id="convergence-x-min" type="number" step="any" value="-5" disabled></label>
+          <label class="field">Maximum x<input id="convergence-x-max" type="number" step="any" value="5" disabled></label>
+        </div>
+        <p class="hint">A custom range can extend beyond the dataset. The methods still train on the original data.</p>
+        <p class="hint">Known datasets automatically select their matching function. Other datasets use an estimated interpolation until you provide a formula. Choose a preset or edit the Python expression. The experiment settings above are used for all four fits.</p>
+        <div class="activation-search-controls">
+          <label class="check-field"><input id="search-activations" type="checkbox" checked> Try all neural-network activations</label>
+          <label class="field">Choose best activation by
+            <select id="activation-selection"><option value="true">RMSE against true function</option><option value="train">Training RMSE</option></select>
+          </label>
+        </div>
+        <p class="hint">Trying all activations overrides the activation selected above. Choose All optimizers in Experiment setup to test every activation/optimizer combination. The winner appears in the convergence graph.</p>
+        <div class="activation-search-controls">
+          <label class="check-field"><input id="sample-metrics" type="checkbox" checked> Evaluate interpolation and extrapolation</label>
+          <label class="field">Extrapolation distance (% of data span)<input id="sample-distance" type="number" min="0.01" step="any" value="25"></label>
+          <label class="field">Random seed<input id="sample-seed" type="number" min="0" max="4294967295" step="1" value="42"></label>
+          <button type="button" id="new-sample-seed" class="secondary-button">New seed</button>
+        </div>
+        <button type="button" id="run-convergence" class="primary-button" disabled>Run convergence</button>
+      </fieldset>
+      <p id="convergence-error" class="error" role="alert" hidden></p>
+      <div class="convergence-plot">
+        <div class="section-heading"><div><h2>Approximation error</h2><p>Signed error f(x) − f_true(x) for each best training fit.</p></div><span id="convergence-status" class="status">Ready</span></div>
+        <div class="range-controls">
+          <label class="field">Error y-range
+            <select id="convergence-y-mode"><option value="auto">Automatic</option><option value="custom">Custom range</option></select>
+          </label>
+          <label class="field">Minimum error<input id="convergence-y-min" type="number" step="any" value="-1" disabled></label>
+          <label class="field">Maximum error<input id="convergence-y-max" type="number" step="any" value="1" disabled></label>
+        </div>
+        <p id="convergence-scale-error" class="error" role="alert" hidden></p>
+        <label class="check-field roundoff-control"><input id="hide-roundoff" type="checkbox" checked> Draw errors within floating-point tolerance at zero</label>
+        <p class="hint">Display threshold is 256 × machine epsilon × the local function magnitude, with a small reference-scale floor. RMSE and sample tables retain the original errors. Uncheck to see raw differences.</p>
+        <svg id="convergence-chart" class="chart" viewBox="0 0 760 330" role="img" aria-label="Approximation errors against the true function"></svg>
+        <div id="convergence-legend" class="convergence-legend" aria-label="Show or hide methods"></div>
+        <div id="convergence-notes" class="hint" aria-live="polite"></div>
+        <details id="activation-results" hidden>
+          <summary>Activation search results</summary>
+          <p class="hint" id="activation-winner"></p>
+          <div class="table-wrap"><table><thead><tr><th>Activation</th><th>Optimizer</th><th>Training RMSE</th><th>True-function RMSE</th></tr></thead><tbody id="activation-result-rows"></tbody></table></div>
+        </details>
+        <section class="model-exports" aria-labelledby="model-exports-title">
+          <div class="section-heading">
+            <div><h2>Explicit functions</h2><p>Standalone Python functions for the selected fits.</p></div>
+            <div class="export-buttons">
+              <button type="button" id="download-models" class="primary-button" disabled>Download .py</button>
+              <button type="button" id="download-convergence-latex" class="primary-button" disabled>Download all .tex</button>
+            </div>
+          </div>
+          <p class="hint">The combined LaTeX download includes all four fits and their full numerical parameters.</p>
+          <div id="model-sources"><p class="hint">Run convergence to generate the functions.</p></div>
+        </section>
+      </div>
+      <section class="sample-evaluation" aria-labelledby="sample-evaluation-title">
+        <div class="section-title"><h2 id="sample-evaluation-title">Interpolation and extrapolation</h2></div>
+        <p class="subtext">Ten shared random points per region. Errors are absolute differences from the reference function.</p>
+        <div id="sample-results"><p class="hint">Run convergence to evaluate the fitted functions.</p></div>
+      </section>
+      <section class="decision-panel" aria-labelledby="decision-title">
+        <div class="section-title"><h2 id="decision-title">Decision score</h2></div>
+        <p class="subtext">Each metric is normalized independently across the four methods. Green values mark column minima.</p>
+        <p class="hint">The lowest weighted decision score is selected. Green marks column minima. With the current normalization, lower raw metrics produce higher scores.</p>
+        <div id="decision-formulas"></div>
+        <details class="decision-formula-source"><summary>LaTeX formulas</summary><pre id="decision-latex"></pre></details>
+        <p class="hint">C is estimated FLOPs, R is training RMSE, and I and E are RMSE over the 10 interpolation and extrapolation points. An identical metric receives a normalized score of 1 for every method.</p>
+        <div id="decision-results"><p class="hint">Run convergence with sampling enabled to calculate scores.</p></div>
+      </section>
+    </section>
     <footer>CurveLab <span>·</span> Local numerical experiment</footer>
   </main>
-  <script src="/app.js"></script>
+  <script src="/app.js?v=activation-options"></script>
+  <script src="/convergence.js"></script>
 </body>
 </html>

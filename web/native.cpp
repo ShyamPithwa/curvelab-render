@@ -11,6 +11,7 @@ python3 web/server.py*/
 #include <cmath>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -20,7 +21,9 @@ Matrix chebyshev_design(const vector<double>& scaledX, int degree);
 
 // Degree-specific adapters for the repository's Householder_QR and
 // Arnoldi_iteration classes. Evaluate in the scaled basis for stability.
-std::pair<vector<double>, vector<double>> fit(
+using ModelFit = std::tuple<vector<double>, vector<double>, vector<double>,
+                            vector<vector<double>>, double, double, int>;
+ModelFit fit_model(
     const std::string& method, const vector<double>& x, const vector<double>& y,
     int degree, const vector<double>& grid)
 {
@@ -88,9 +91,21 @@ std::pair<vector<double>, vector<double>> fit(
     vector<double> training, curve;
     for (double value : x) training.push_back(evaluate(value));
     for (double value : grid) curve.push_back(evaluate(value));
-    return {training, curve};
+    vector<vector<double>> recurrence;
+    if (method == "arnoldi") {
+        recurrence.resize(degree + 1, vector<double>(degree, 0.0));
+        for (int j = 0; j <= degree; ++j)
+            for (int k = 0; k < degree; ++k)
+                if (j <= k + 1) recurrence[j][k] = h(j, k);
+    }
+    return {training, curve, coefficients, recurrence, center, scale, n};
 }
 
 PYBIND11_MODULE(approx_native, m) {
-    m.def("fit", &fit, py::call_guard<py::gil_scoped_release>());
+    m.def("fit_model", &fit_model, py::call_guard<py::gil_scoped_release>());
+    m.def("fit", [](const std::string& method, const vector<double>& x,
+                    const vector<double>& y, int degree, const vector<double>& grid) {
+        auto result = fit_model(method, x, y, degree, grid);
+        return std::make_pair(std::move(std::get<0>(result)), std::move(std::get<1>(result)));
+    }, py::call_guard<py::gil_scoped_release>());
 }

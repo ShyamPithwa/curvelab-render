@@ -8,7 +8,15 @@ import numpy as np
 
 
 DEFAULT_DATA = Path(__file__).resolve().parent.parent / 'no consecutive criteria' / 'dataset.txt'
-ACTIVATIONS = ('tanh', 'relu', 'sigmoid')
+ACTIVATIONS = ('tanh', 'relu', 'sigmoid', 'leaky_relu', 'elu', 'selu', 'gelu', 'swish', 'softplus')
+# Approximate per-neuron forward/derivative costs and initialization scale cost.
+ACTIVATION_COSTS = {
+    'tanh': (1, 2, 3), 'relu': (1, 0, 2), 'sigmoid': (4, 2, 3),
+    'leaky_relu': (2, 1, 2), 'elu': (5, 2, 3), 'selu': (6, 3, 3),
+    'gelu': (9, 10, 3), 'swish': (6, 4, 3), 'softplus': (5, 4, 3),
+}
+SELU_ALPHA = 1.6732632423543772
+SELU_SCALE = 1.0507009873554805
 
 
 def parse_table(text):
@@ -37,13 +45,35 @@ def load_data(path):
     return parse_table(Path(path).read_text(encoding='utf-8-sig'))
 
 
+def sigmoid(z):
+    exp = np.exp(-np.abs(z))
+    return np.where(z >= 0, 1 / (1 + exp), exp / (1 + exp))
+
+
+def gelu_tanh(z):
+    return np.tanh(np.sqrt(2 / np.pi) * (z + 0.044715 * z ** 3))
+
+
 def activate(z, name):
     if name == 'tanh':
         return np.tanh(z)
     if name == 'relu':
         return np.maximum(z, 0)
-    # Clipping avoids overflow in exp for large negative inputs.
-    return 1 / (1 + np.exp(-np.clip(z, -500, 500)))
+    if name == 'sigmoid':
+        return sigmoid(z)
+    if name == 'leaky_relu':
+        return np.where(z > 0, z, 0.01 * z)
+    if name in ('elu', 'selu'):
+        alpha = SELU_ALPHA if name == 'selu' else 1.0
+        scale = SELU_SCALE if name == 'selu' else 1.0
+        return scale * np.where(z > 0, z, alpha * np.expm1(np.minimum(z, 0)))
+    if name == 'gelu':
+        return 0.5 * z * (1 + gelu_tanh(z))
+    if name == 'swish':
+        return z * sigmoid(z)
+    if name == 'softplus':
+        return np.logaddexp(0, z)
+    raise ValueError('Unknown activation')
 
 
 def derivative(z, a, name):
@@ -51,7 +81,23 @@ def derivative(z, a, name):
         return 1 - a * a
     if name == 'relu':
         return (z > 0).astype(float)
-    return a * (1 - a)
+    if name == 'sigmoid':
+        return a * (1 - a)
+    if name == 'leaky_relu':
+        return np.where(z > 0, 1.0, 0.01)
+    if name in ('elu', 'selu'):
+        alpha = SELU_ALPHA if name == 'selu' else 1.0
+        scale = SELU_SCALE if name == 'selu' else 1.0
+        return scale * np.where(z > 0, 1.0, alpha * np.exp(np.minimum(z, 0)))
+    if name == 'gelu':
+        t = gelu_tanh(z)
+        return 0.5 * (1 + t) + 0.5 * z * (1 - t * t) * np.sqrt(2 / np.pi) * (1 + 3 * 0.044715 * z ** 2)
+    if name == 'swish':
+        s = sigmoid(z)
+        return s + z * s * (1 - s)
+    if name == 'softplus':
+        return sigmoid(z)
+    raise ValueError('Unknown activation')
 
 
 class Network:
@@ -66,7 +112,14 @@ class Network:
         self.weights = []
         self.biases = []
         for i, (fan_in, fan_out) in enumerate(zip(sizes, sizes[1:])):
-            scale = np.sqrt(2 / fan_in) if activation == 'relu' and i < depth else np.sqrt(2 / (fan_in + fan_out))
+            if i < depth and activation == 'relu':
+                scale = np.sqrt(2 / fan_in)
+            elif i < depth and activation == 'leaky_relu':
+                scale = np.sqrt(2 / ((1 + 0.01 ** 2) * fan_in))
+            elif i < depth and activation == 'selu':
+                scale = np.sqrt(1 / fan_in)
+            else:
+                scale = np.sqrt(2 / (fan_in + fan_out))
             self.weights.append(rng.normal(0, scale, (fan_in, fan_out)))
             self.biases.append(np.zeros((1, fan_out)))
 
