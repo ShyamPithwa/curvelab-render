@@ -12,6 +12,35 @@ let selectedActivation = '';
 let exportedModels = {};
 let exportedModelMath = {};
 let exportedLatex = {};
+let fullAnalysisReportId = '';
+
+$('download-full-report').addEventListener('click', async () => {
+  const id = fullAnalysisReportId;
+  if (!id) return;
+  $('download-full-report').disabled = true;
+  $('report-status').textContent = 'Preparing LaTeX report…';
+  try {
+    const result = await readJson(await fetch('/api/report?id=' + encodeURIComponent(id)), 'Could not prepare report');
+    if (id !== fullAnalysisReportId) return;
+    const url = URL.createObjectURL(new Blob([result.source], {type:'application/x-tex'}));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'curvelab_full_analysis.tex';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    $('report-status').textContent = 'Report downloaded.';
+  } catch (e) {
+    if (id === fullAnalysisReportId) $('report-status').textContent = e.message;
+  } finally {
+    if (id === fullAnalysisReportId) $('download-full-report').disabled = false;
+  }
+});
+
+function resetFullReport() {
+  fullAnalysisReportId = '';
+  $('download-full-report').disabled = true;
+  $('report-status').textContent = 'Run convergence to generate the report. Enable sampling to include interpolation, extrapolation and decision scores.';
+}
 
 function initDecisionFormulas() {
   const container = $('decision-formulas');
@@ -465,6 +494,7 @@ function lockMainForConvergence(locked) {
 }
 
 function resetConvergenceResults() {
+  resetFullReport();
   resetDecision();
   convergenceError();
   convergenceRoundoff = {};
@@ -508,6 +538,7 @@ async function runConvergence() {
     activation:$('activation').value, optimizer:$('optimizer').value, degree_mode:$('degree').value
   };
   config.search_activations = $('search-activations').checked;
+  config.full_report = true;
   config.activation_selection = $('activation-selection').value;
   config.sample_metrics = $('sample-metrics').checked;
   if (config.sample_metrics) {
@@ -574,6 +605,11 @@ async function runConvergence() {
         if (event.type === 'model') showModelSource(event);
         if (event.type === 'sample_metrics') showSampleMetrics(event);
         if (event.type === 'decision') showDecision(event);
+        if (event.type === 'report_ready') {
+          fullAnalysisReportId = event.id;
+          $('download-full-report').disabled = false;
+          $('report-status').textContent = 'Report available. It is prepared when you download it.';
+        }
         if (event.type === 'reference') {
           if (!Array.isArray(event.values) || event.values.length !== grid.length || !event.values.every(Number.isFinite))
             throw Error('Invalid true-function values.');

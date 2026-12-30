@@ -22,6 +22,7 @@ from nn import Network, load_data, parse_table, activate, ACTIVATIONS, ACTIVATIO
 from model_source import neural_source, polynomial_source
 from model_math import neural_math, polynomial_math
 from latex_export import full_latex
+from analysis_report import build_report
 
 
 def model_event(method, model):
@@ -47,6 +48,12 @@ NN_CACHE_LOCK = threading.Lock()
 NN_CACHE = OrderedDict()
 NN_CACHE_MAX_MODELS = 64
 NN_CACHE_MAX_PARAMETERS = 2_000_000
+REPORT_CACHE_LOCK = threading.Lock()
+REPORT_CACHE = OrderedDict()
+REPORT_CACHE_MAX = 8
+POLY_CACHE_LOCK = threading.Lock()
+POLY_CACHE = OrderedDict()
+POLY_CACHE_MAX = 96
 MAX_UPLOAD_BYTES = 1_000_000
 MAX_UPLOAD_POINTS = 20000
 MAX_DEGREE = 20
@@ -352,7 +359,7 @@ def maximum_sweep_degree(method, sample_count, budget):
     return maximum
 
 
-def neural_network_fits(config, x, y, grid, nn_budget, model_sink=None):
+def neural_network_fits(config, x, y, grid, nn_budget, model_sink=None, final_only=False):
     xcenter, xscale = (x.min() + x.max()) / 2, (x.max() - x.min()) / 2
     ycenter, yscale = float(y.mean()), float(y.std()) or 1.0
     xn, yn = (x - xcenter) / xscale, (y - ycenter) / yscale
@@ -362,30 +369,43 @@ def neural_network_fits(config, x, y, grid, nn_budget, model_sink=None):
         interval = 1
     else:
         interval = max(1, math.ceil(config['epochs'] / 100))
+    grid_normalized = ((grid - xcenter) / xscale).reshape(-1, 1)
     steps = net.train_steps(xn, yn, config['epochs'], 0.01 if config['optimizer'] == 'adam' else 0.03,
-                            config['optimizer'], interval, batch_size=config['batch_size'])
+                            config['optimizer'], interval, batch_size=config['batch_size'],
+                            include_predictions=True)
     elapsed = 0.0
     best_rmse = float('inf')
+    best_checkpoint = None
     while True:
         start = time.perf_counter()
         try:
-            step, _ = next(steps)
+            step, _, normalized_prediction = next(steps)
         except StopIteration:
             break
         elapsed += (time.perf_counter() - start) * 1000
         if step == 0:
             continue
-        curve = net.forward(((grid - xcenter) / xscale).reshape(-1, 1))[0][:, 0] * yscale + ycenter
-        prediction = net.forward(xn)[0] * yscale + ycenter
+        prediction = normalized_prediction * yscale + ycenter
         rmse = float(np.sqrt(np.mean((prediction - y) ** 2)))
-        if model_sink is not None and math.isfinite(rmse) and rmse < best_rmse:
+        if (model_sink is not None or final_only) and math.isfinite(rmse) and rmse < best_rmse:
             best_rmse = rmse
+            best_checkpoint = (step, rmse, elapsed, [w.copy() for w in net.weights],
+                               [b.copy() for b in net.biases])
+        if not final_only:
+            curve = net.forward(grid_normalized)[0][:, 0] * yscale + ycenter
+            yield {'type': 'fit', 'method': 'nn', 'step': step, 'rmse': rmse,
+                   'time_ms': elapsed, 'cost_flops': nn_budget, 'curve': curve.tolist()}
+    if best_checkpoint is not None:
+        step, rmse, best_time, weights, biases = best_checkpoint
+        if model_sink is not None:
             model_sink.update(activation=config['activation'], xcenter=float(xcenter),
                               xscale=float(xscale), ycenter=ycenter, yscale=yscale,
-                              weights=[w.tolist() for w in net.weights],
-                              biases=[b[0].tolist() for b in net.biases])
-        yield {'type': 'fit', 'method': 'nn', 'step': step, 'rmse': rmse,
-               'time_ms': elapsed, 'cost_flops': nn_budget, 'curve': curve.tolist()}
+                              weights=[w.tolist() for w in weights], biases=[b[0].tolist() for b in biases])
+        if final_only:
+            net.weights, net.biases = weights, biases
+            curve = net.forward(grid_normalized)[0][:, 0] * yscale + ycenter
+            yield {'type': 'fit', 'method': 'nn', 'step': step, 'rmse': rmse,
+                   'time_ms': best_time, 'cost_flops': nn_budget, 'curve': curve.tolist()}
 
 
 def nn_cache_key(config):
@@ -402,7 +422,7 @@ def cached_nn_result(config):
         return entry
 
 
-def cached_neural_network_fits(config, x, y, grid, nn_budget, model_sink):
+def cached_neural_network_fits(config, x, y, grid, nn_budget, model_sink, final_only=False):
     """Reuse the best training checkpoint, evaluating it on the requested grid."""
     entry = cached_nn_result(config)
     if entry is not None:
@@ -412,7 +432,7 @@ def cached_neural_network_fits(config, x, y, grid, nn_budget, model_sink):
                'original_time_ms': entry['fit']['time_ms'], 'time_ms': 0.0}
         return
     best = None
-    for event in neural_network_fits(config, x, y, grid, nn_budget, model_sink):
+    for event in neural_network_fits(config, x, y, grid, nn_budget, model_sink, final_only):
         if math.isfinite(event['rmse']) and (best is None or event['rmse'] < best['rmse']):
             best = {k: v for k, v in event.items() if k != 'curve'}
         yield event
@@ -452,6 +472,27 @@ def evaluate_model(method, model, points):
             v = v - h[j][k] * basis[j]
         basis.append(v / h[k+1][k])
     return sum(c[j] * basis[j] for j in range(len(c)))
+
+
+def cached_polynomial(key, nn_budget):
+    with POLY_CACHE_LOCK:
+        entry = POLY_CACHE.get(key)
+        if entry is not None:
+            POLY_CACHE.move_to_end(key)
+    if entry is None:
+        return None
+    event = dict(entry['event'])
+    event.update(reused=True, original_time_ms=event['time_ms'], time_ms=0.0,
+                 nn_budget_flops=nn_budget)
+    return event, entry['model']
+
+
+def remember_polynomial(key, event, model):
+    with POLY_CACHE_LOCK:
+        POLY_CACHE[key] = {'event': dict(event), 'model': model}
+        POLY_CACHE.move_to_end(key)
+        while len(POLY_CACHE) > POLY_CACHE_MAX:
+            POLY_CACHE.popitem(last=False)
 
 
 def sample_evaluations(config, x, y, models):
@@ -559,7 +600,7 @@ def experiment(config):
             best = None
             model = {}
             try:
-                for event in cached_neural_network_fits(candidate_config, x, y, grid, cost, model):
+                for event in cached_neural_network_fits(candidate_config, x, y, grid, cost, model, final_only=True):
                     if (math.isfinite(event['rmse']) and np.isfinite(event['curve']).all() and
                             (best is None or event['rmse'] < best['rmse'])):
                         best = event
@@ -596,7 +637,8 @@ def experiment(config):
         nn_budget = neural_network_flops(config, len(x))
         yield {'type': 'budget', 'nn_budget_flops': nn_budget}
         model = {}
-        for event in cached_neural_network_fits(config, x, y, grid, nn_budget, model):
+        for event in cached_neural_network_fits(config, x, y, grid, nn_budget, model,
+                                               final_only='true_function' in config):
             if 'nn' not in fit_metrics or event['rmse'] < fit_metrics['nn']['rmse']:
                 fit_metrics['nn'] = event
             yield event
@@ -609,6 +651,15 @@ def experiment(config):
         cost_limited = degree_mode == 'cost'
         max_degree = (maximum_sweep_degree(method, len(x), nn_budget) if cost_limited
                       else min(MAX_DEGREE, len(x) - 1))
+        cache_key = (config['dataset'], method, degree_mode, max_degree, float(grid[0]), float(grid[-1]))
+        cached = cached_polynomial(cache_key, nn_budget)
+        if cached is not None:
+            event, model = cached
+            fit_metrics[method] = {'rmse': event['rmse'], 'cost_flops': event['cost_flops']}
+            sample_models[method] = model
+            yield event
+            yield model_event(method, model)
+            continue
         degrees = range(1, max_degree + 1)
         best = None
         generation_ms = 0.0
@@ -652,13 +703,16 @@ def experiment(config):
                    'degree_mode': degree_mode,
                    'skipped_degrees': skipped_degrees}
             continue
-        yield {'type': 'fit', 'method': method, 'step': best['degree'], 'rmse': best['rmse'],
+        fit_event = {'type': 'fit', 'method': method, 'step': best['degree'], 'rmse': best['rmse'],
                'time_ms': generation_ms, 'cost_flops': generation_cost,
                'nn_budget_flops': nn_budget, 'max_degree': max_degree,
                'degree_mode': degree_mode,
                'reached_tolerance': reached_tolerance,
                'skipped_degrees': skipped_degrees,
                'curve': best['curve']}
+        if best['model'] is not None:
+            remember_polynomial(cache_key, fit_event, best['model'])
+        yield fit_event
         fit_metrics[method] = {'rmse': best['rmse'], 'cost_flops': generation_cost}
         if best['model'] is not None:
             sample_models[method] = best['model']
@@ -667,6 +721,50 @@ def experiment(config):
         samples = sample_evaluations(config, x, y, sample_models)
         yield samples
         yield decision_scores(fit_metrics, samples)
+
+
+def experiment_with_report(config):
+    if not config.get('full_report') or 'true_function' not in config:
+        yield from experiment(config)
+        return
+    fits, models = {}, {}
+    search = samples = decision = None
+    for event in experiment(config):
+        kind = event['type']
+        if kind == 'fit':
+            method = event['method']
+            if method not in fits or event['rmse'] < fits[method]['rmse']:
+                fits[method] = event
+        elif kind == 'model':
+            models[event['method']] = {'full': event['latex_full'], 'dashboard': event['math']['latex']}
+        elif kind == 'activation_search':
+            search = event
+        elif kind == 'sample_metrics':
+            samples = event
+        elif kind == 'decision':
+            decision = event
+        yield event
+    report_id = uuid4().hex
+    context = (dict(config), fits, models, search, samples, decision)
+    with REPORT_CACHE_LOCK:
+        REPORT_CACHE[report_id] = context
+        while len(REPORT_CACHE) > REPORT_CACHE_MAX:
+            REPORT_CACHE.popitem(last=False)
+    yield {'type': 'report_ready', 'id': report_id}
+
+
+def make_cached_report(report_id):
+    with REPORT_CACHE_LOCK:
+        context = REPORT_CACHE.get(report_id)
+        if context is not None:
+            REPORT_CACHE.move_to_end(report_id)
+    if context is None:
+        raise ValueError('This report has expired. Run convergence again to regenerate it.')
+    config, fits, models, search, samples, decision = context
+    x, y = read_points(config['dataset'])
+    grid = plot_grid(config, x)
+    reference = np.asarray(true_function_values(config['true_function'], grid, (x, y)))
+    return build_report(config, x, y, grid, reference, fits, models, search, samples, decision)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -688,6 +786,9 @@ class Handler(BaseHTTPRequestHandler):
                                        'combination_search': True})
             if url.path == '/api/functions':
                 return self.send_json(function_presets())
+            if url.path == '/api/report':
+                report_id = parse_qs(url.query).get('id', [''])[0]
+                return self.send_json({'source': make_cached_report(report_id)})
             if url.path == '/api/datasets':
                 return self.send_json(datasets())
             if url.path == '/api/data':
@@ -748,7 +849,7 @@ class Handler(BaseHTTPRequestHandler):
             if reference is not None:
                 self.wfile.write((json.dumps({'type': 'reference', 'values': reference}) + '\n').encode())
                 self.wfile.flush()
-            for event in experiment(config):
+            for event in experiment_with_report(config):
                 self.wfile.write((json.dumps(event, allow_nan=False, separators=(',', ':')) + '\n').encode())
                 self.wfile.flush()
             self.wfile.write(b'{"type":"done"}\n')

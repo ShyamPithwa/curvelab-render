@@ -90,6 +90,13 @@ The supplied normalization gives lower raw metrics higher normalized values.
 All four fits and ten
 valid samples per region are required.
 
+After a Convergence run, **Download full analysis .tex** exports the four
+approximation plots and convergence plot, dashboard equations, full-precision
+parameters, hyperparameters, search results, sampling tables and decision
+matrix. Enable sampling for interpolation, extrapolation and decision scores.
+The standalone document uses `pgfplots`, `booktabs`, `longtable` and
+`amsmath`.
+
 ## Neural network activations
 
 The activation selector and `nn/nn.py --activation` support tanh, ReLU,
@@ -110,6 +117,12 @@ optimizer match. Convergence evaluates the cached checkpoints on its own grid
 and can select a different winner by true-function RMSE. The in-memory cache
 holds up to 64 models or two million parameters and is cleared on restart.
 Search results identify reused fits and report the estimated cost of new training.
+Polynomial sweeps are also reused for the same dataset, degree selection and
+plot range. Cached runs retain their original theoretical FLOP costs.
+
+The full analysis report is generated on download. Report contexts are held
+in memory for the eight most recent convergence runs and expire on restart
+or eviction.
 
 The theoretical cost model uses the following per-neuron forward and
 derivative estimates. These are assumptions for comparing experiments and

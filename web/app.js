@@ -10,6 +10,9 @@ let data = null, grid = [], running = false, controller = null, dataController =
 let approximationModels = {};
 let approximationModelMath = {};
 let approximationLatex = {};
+const chartGeometryCache = new WeakMap();
+const pendingFitRenders = new Set();
+let fitRenderFrame = 0;
 function convergenceBusy() {
   return typeof convergenceIsRunning === 'function' && convergenceIsRunning();
 }
@@ -76,7 +79,7 @@ function appendModelMath(container, data) {
 const fmt = n => n == null ? '—' : (Math.abs(n) < .001 || Math.abs(n) >= 1000 ? n.toExponential(3) : n.toFixed(5));
 const workFmt = n => n >= 1e9 ? `${(n/1e9).toFixed(2)}B` : n >= 1e6 ? `${(n/1e6).toFixed(2)}M` : n >= 1e3 ? `${(n/1e3).toFixed(1)}k` : `${Math.round(n)}`;
 const stepLabel = (id, n, event=null) => id === 'nn' ? `Epoch ${n.toLocaleString()}${event?.activation ? ' · ' + event.activation + ' / ' + event.optimizer : ''}${event?.reused ? ' · Reused' : ''}` :
-  `Best degree ${n}${event?.max_degree != null ? ` / max ${event.max_degree}` : ''}${event?.cost_flops != null ? ` · ${workFmt(event.cost_flops)} FLOPs` : ''}${event?.skipped_degrees?.length ? ` · ${event.skipped_degrees.length} skipped` : ''}`;
+  `Best degree ${n}${event?.max_degree != null ? ` / max ${event.max_degree}` : ''}${event?.cost_flops != null ? ` · ${workFmt(event.cost_flops)} FLOPs` : ''}${event?.skipped_degrees?.length ? ` · ${event.skipped_degrees.length} skipped` : ''}${event?.reused ? ' · Reused' : ''}`;
 
 for (const m of methods) {
   const card = document.createElement('article');
@@ -105,11 +108,24 @@ function bounds(values) {
   return [lo-pad, hi+pad];
 }
 function tick(n) { return Math.abs(n) < 1e-10 ? '0' : Number(n.toPrecision(3)).toString(); }
+function chartGeometry(points) {
+  let geometry = chartGeometryCache.get(points);
+  if (geometry) return geometry;
+  const [xmin,xmax] = bounds(points.x), [ymin,ymax] = bounds(points.y);
+  const dots = points.x.map((x,i) => {
+    const px = 49 + (x-xmin)/(xmax-xmin)*495;
+    const py = 214 - (points.y[i]-ymin)/(ymax-ymin)*201;
+    return `M${px.toFixed(2)} ${py.toFixed(2)}h0.01`;
+  }).join(' ');
+  geometry = {xmin,xmax,ymin,ymax,dots};
+  chartGeometryCache.set(points, geometry);
+  return geometry;
+}
 function draw(id, curve=null) {
   const chart = $(`chart-${id}`); chart.replaceChildren();
   if (!data) return;
   const left=49, right=544, top=13, bottom=214;
-  const [xmin,xmax]=bounds(data.x), [ymin,ymax]=bounds(data.y);
+  const {xmin,xmax,ymin,ymax,dots}=chartGeometry(data);
   const px = x => left+(x-xmin)/(xmax-xmin)*(right-left);
   const py = y => bottom-(y-ymin)/(ymax-ymin)*(bottom-top);
   for(let i=0;i<=4;i++) {
@@ -120,7 +136,7 @@ function draw(id, curve=null) {
     chart.append(svg('text',{x:left-8,y:py(y)+4,'text-anchor':'end'},tick(y)));
   }
   chart.append(svg('path',{d:`M${left} ${top}V${bottom}H${right}`,class:'axis',fill:'none'}));
-  data.x.forEach((x,i)=>chart.append(svg('circle',{cx:px(x),cy:py(data.y[i]),r:2.2,class:'point'})));
+  chart.append(svg('path',{d:dots,class:'point-path',fill:'none'}));
   if(curve && grid.length===curve.length) {
     const d=curve.map((y,i)=>`${i?'L':'M'}${px(grid[i]).toFixed(2)} ${py(y).toFixed(2)}`).join(' ');
     // Clip fits to the plotting region when an early model overshoots.
@@ -131,6 +147,9 @@ function draw(id, curve=null) {
   chart.append(svg('text',{x:right,y:247,'text-anchor':'end'},'x'));
 }
 function reset() {
+  if (fitRenderFrame) cancelAnimationFrame(fitRenderFrame);
+  fitRenderFrame = 0;
+  pendingFitRenders.clear();
   $('model-search-results').hidden = true;
   $('model-search-rows').replaceChildren();
   approximationModels = {};
@@ -232,15 +251,27 @@ function table() {
     $('results').append(tr);
   }
 }
+function flushFitRenders() {
+  if (fitRenderFrame) cancelAnimationFrame(fitRenderFrame);
+  fitRenderFrame = 0;
+  for (const id of pendingFitRenders) {
+    const s = states[id];
+    if (!s?.current) continue;
+    $('metric-' + id).textContent=fmt(s.best.rmse);
+    $('step-' + id).textContent=stepLabel(id,s.current.step,s.current);
+    draw(id,s.current.curve);
+  }
+  if (pendingFitRenders.size) table();
+  pendingFitRenders.clear();
+}
 function show(event) {
   const s=states[event.method]; if(!s)return;
   s.current=event;
-  showSkipped(event);
+  if (event.skipped_degrees) showSkipped(event);
   if(event.nn_budget_flops != null) $('nn-budget').textContent=`${workFmt(event.nn_budget_flops)} FLOPs`;
   if(!s.best || event.rmse<s.best.rmse) s.best=event;
-  $(`metric-${event.method}`).textContent=fmt(s.best.rmse);
-  $(`step-${event.method}`).textContent=stepLabel(event.method,event.step,event);
-  draw(event.method,event.curve); table();
+  pendingFitRenders.add(event.method);
+  if (!fitRenderFrame) fitRenderFrame = requestAnimationFrame(flushFitRenders);
 }
 function showBudget(event) {
   $('nn-budget').textContent=`${workFmt(event.nn_budget_flops)} FLOPs`;
@@ -257,6 +288,7 @@ function showUnavailable(event) {
   draw(event.method); table();
 }
 function finish(label='Complete') {
+  flushFitRenders();
   running=false;
   $('convergence-controls').disabled=false;
   $('run').classList.remove('running'); $('run').querySelector('span').textContent='Run experiment';
@@ -348,8 +380,6 @@ async function run() {
         if(event.type==='fit') {
           if(!validFit(event))throw Error('The experiment returned an incomplete or invalid fit.');
           show(event);
-          // Let the browser paint each streamed curve before consuming the next event.
-          await new Promise(requestAnimationFrame);
         }
       }
       if(done)break;

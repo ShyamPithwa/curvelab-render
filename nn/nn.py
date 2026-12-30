@@ -146,7 +146,7 @@ class Network:
         return loss, dw, db
 
     def train_steps(self, x, y, epochs, learning_rate, optimizer='adam', interval=None,
-                    batch_size=None, seed=42):
+                    batch_size=None, seed=42, include_predictions=False):
         if epochs < 1 or not np.isfinite(learning_rate) or learning_rate <= 0:
             raise ValueError('Epochs and learning rate must be positive')
         if optimizer not in ('adam', 'sgd'):
@@ -155,12 +155,14 @@ class Network:
         if type(batch_size) is not int or not 1 <= batch_size <= len(x):
             raise ValueError('Batch size must be an integer from 1 to the number of samples')
         params = self.weights + self.biases
-        first = [np.zeros_like(p) for p in params]
-        second = [np.zeros_like(p) for p in params]
+        first = [np.zeros_like(p) for p in params] if optimizer == 'adam' else None
+        second = [np.zeros_like(p) for p in params] if optimizer == 'adam' else None
         rng = np.random.default_rng(seed)
         update = 0
         interval = interval or max(1, epochs // 100)
-        yield 0, float(np.mean((self.forward(x)[0] - y) ** 2))
+        prediction = self.forward(x)[0]
+        loss = float(np.mean((prediction - y) ** 2))
+        yield (0, loss, prediction) if include_predictions else (0, loss)
         for epoch in range(1, epochs + 1):
             order = rng.permutation(len(x))
             for start in range(0, len(x), batch_size):
@@ -169,20 +171,25 @@ class Network:
                 if not np.isfinite(loss):
                     raise ValueError('Training diverged. Try a smaller learning rate.')
                 update += 1
-                for p, g, m, v in zip(params, dw + db, first, second):
-                    if optimizer == 'sgd':
+                if optimizer == 'sgd':
+                    for p, g in zip(params, dw + db):
                         p -= learning_rate * g
-                        continue
-                    m *= 0.9
-                    m += 0.1 * g
-                    v *= 0.999
-                    v += 0.001 * g * g
-                    p -= learning_rate * (m / (1 - 0.9 ** update)) / (np.sqrt(v / (1 - 0.999 ** update)) + 1e-8)
+                else:
+                    correction1 = 1 - 0.9 ** update
+                    correction2 = 1 - 0.999 ** update
+                    for p, g, m, v in zip(params, dw + db, first, second):
+                        m *= 0.9
+                        m += 0.1 * g
+                        v *= 0.999
+                        v += 0.001 * g * g
+                        p -= learning_rate * (m / correction1) / (np.sqrt(v / correction2) + 1e-8)
             if epoch % interval == 0 or epoch == epochs:
-                current_loss = float(np.mean((self.forward(x)[0] - y) ** 2))
+                prediction = self.forward(x)[0]
+                current_loss = float(np.mean((prediction - y) ** 2))
                 if not np.isfinite(current_loss):
                     raise ValueError('Training diverged. Try a smaller learning rate.')
-                yield epoch, current_loss
+                yield ((epoch, current_loss, prediction) if include_predictions
+                       else (epoch, current_loss))
 
     def train(self, x, y, epochs, learning_rate, optimizer='adam', batch_size=None, seed=42):
         history = list(self.train_steps(x, y, epochs, learning_rate, optimizer,

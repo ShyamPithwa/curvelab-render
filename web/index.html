@@ -164,6 +164,13 @@
         <p class="hint">C is estimated FLOPs, R is training RMSE, and I and E are RMSE over the 10 interpolation and extrapolation points. An identical metric receives a normalized score of 1 for every method.</p>
         <div id="decision-results"><p class="hint">Run convergence with sampling enabled to calculate scores.</p></div>
       </section>
+      <section class="analysis-export" aria-labelledby="analysis-export-title">
+        <div class="section-heading">
+          <div><h2 id="analysis-export-title">Full analysis report</h2><p>Five plots, fitted functions, hyperparameters, metrics and decision scores in one LaTeX document.</p></div>
+          <button type="button" id="download-full-report" class="primary-button" disabled>Download full analysis .tex</button>
+        </div>
+        <p id="report-status" class="hint" role="status">Run convergence to generate the report. Enable sampling to include interpolation, extrapolation and decision scores.</p>
+      </section>
     </section>
     <footer>CurveLab <span>·</span> Local numerical experiment</footer>
   </main>

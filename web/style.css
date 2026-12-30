@@ -409,6 +409,13 @@ button:focus-visible {
     opacity: .72
 }
 
+.chart .point-path {
+    stroke: #89a9c9;
+    stroke-width: 4.4;
+    stroke-linecap: round;
+    opacity: .72
+}
+
 .chart .curve {
     fill: none;
     stroke: var(--line);
